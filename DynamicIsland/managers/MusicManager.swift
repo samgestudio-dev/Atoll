@@ -772,6 +772,27 @@ class MusicManager: ObservableObject {
             }
             .store(in: &cancellables)
 
+        // What was cached was resolved under the other setting -- with or
+        // without asking NetEase for word timing -- so drop it and look the
+        // current track up again.
+        Defaults.publisher(.preferWordTimedLyrics, options: [])
+            .receive(on: RunLoop.main)
+            .sink { [weak self] _ in
+                guard let self else { return }
+                self.lyricsCache.removeAll()
+                self.lyricsCacheOrder.removeAll()
+                // A lookup already in flight was started under the old
+                // setting; stop it so the new one is not skipped as a repeat.
+                self.lyricsFetchTask?.cancel()
+                self.lyricsFetchTask = nil
+                self.lyricsFetchKey = nil
+                self.lyricsFetchID = nil
+                if Defaults[.enableLyrics] {
+                    self.prepareLyricsForCurrentTrack(forceFetch: true, prioritizeVisibleResult: true)
+                }
+            }
+            .store(in: &cancellables)
+
         // Observe Pear Desktop launch/terminate for auto-detection
         setupPearDesktopAutoDetection()
 
