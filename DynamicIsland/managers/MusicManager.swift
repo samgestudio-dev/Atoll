@@ -1971,7 +1971,8 @@ class MusicManager: ObservableObject {
                     },
                     fallback: {
                         try await self.fetchLyricsFromNetEase(artist: requestArtist, title: requestTitle)
-                    }
+                    },
+                    prefersWordTiming: Defaults[.preferWordTimedLyrics]
                 )
             }
             let lyrics = (online.availability == .unavailable ? local : nil) ?? online
@@ -2189,7 +2190,7 @@ class MusicManager: ObservableObject {
     /// the duration arrives and for streams that never report one -- so it answers
     /// zero however far playback has actually got, which pegs every lyric at the
     /// start of the track. Elapsed time is the better answer there.
-    private func lyricPlaybackPosition(at date: Date = Date()) -> TimeInterval {
+    func lyricPlaybackPosition(at date: Date = Date()) -> TimeInterval {
         // `estimatedPlaybackPosition` clamps to the duration, so a sender that
         // reports none -- a live stream, or a player that simply does not --
         // pins every estimate to zero and the lyrics stop moving between
