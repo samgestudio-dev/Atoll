@@ -152,6 +152,55 @@ enum AppleMusicLyricMetrics {
     static let glowOpacity: Double = 0.8
 }
 
+// MARK: - Line motion
+
+/// The timings Apple Music's own lyrics code uses for a line as a whole,
+/// read from `LyricsX.framework` in Music.app (`SyncedLyricsLineLayer`,
+/// its `TextLayer`s and their `CASpringAnimation`s / `CABasicAnimation`s).
+///
+/// Curves and springs are Apple's numbers. The blur radii come from a specs
+/// struct filled in elsewhere in the app, which was not recovered, so those
+/// are tuned by eye against the Mac app.
+enum AppleMusicLyricMotion {
+    /// `CAMediaTimingFunction(controlPoints: 0.33, 0, 0.67, 1)`, the curve on
+    /// every blur filter animation of a lyric line.
+    static func standard(duration: TimeInterval) -> Animation {
+        .timingCurve(0.33, 0, 0.67, 1, duration: duration)
+    }
+
+    /// A line coming into focus sheds its blur at once, over 0.23 s.
+    static let focusBlur = standard(duration: 0.23)
+    /// A line leaving focus blurs over 0.32 s, 0.15 s after the change, so
+    /// the new line is already sharp before the old one goes soft.
+    static let unfocusBlur = standard(duration: 0.32).delay(0.15)
+
+    /// The rounded background behind a line under the pointer: it comes in
+    /// on an ease-out (0, 0, 0.55, 1) over 0.2 s and leaves on the standard
+    /// ease (0.25, 0.1, 0.25, 1) over 0.3 s.
+    static let highlightIn = Animation.timingCurve(0, 0, 0.55, 1, duration: 0.2)
+    static let highlightOut = Animation.timingCurve(0.25, 0.1, 0.25, 1, duration: 0.3)
+    /// The line's content follows the highlight on a spring: a light, quick
+    /// one on the way in and a heavier, fully damped one on the way out.
+    static let highlightSpringIn = Animation.interpolatingSpring(mass: 1, stiffness: 322, damping: 24)
+    static let highlightSpringOut = Animation.interpolatingSpring(mass: 2, stiffness: 300, damping: 50)
+
+    /// Blur on a line `distance` lines from the current one, as a fraction
+    /// of the font size per line, up to `maximumBlurLines` lines away.
+    static let blurPerLineEm: CGFloat = 0.05
+    static let maximumBlurLines = 4
+
+    static func blurRadius(forDistance distance: Int, fontSize: CGFloat) -> CGFloat {
+        let lines = min(abs(distance), maximumBlurLines)
+        return fontSize * blurPerLineEm * CGFloat(lines)
+    }
+
+    /// Lines below the current one come closer to it and sharpen; lines
+    /// above have just been left behind and soften.
+    static func blurAnimation(forDistance distance: Int) -> Animation {
+        distance >= 0 ? focusBlur : unfocusBlur
+    }
+}
+
 // MARK: - Line
 
 /// One lyric line drawn the way Apple Music draws it.
