@@ -7,6 +7,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+### Changed
+
+### Fixed
+
+### Removed
+
+## [3.0.1] - 2026-11-30
+
+### Fixed
+- **HUDs:** With BetterDisplay running, dragging its brightness slider to the top no longer drops the screen to minimum brightness. (#950)
+- **HUDs:** With BetterDisplay's brightness upscaling on, the brightness HUD shows the true level, such as 160%, instead of stopping at 100%. The bar fills at 100% and stays full. (#722)
+- **HUDs:** The screen recording stop button no longer stops a recording from a click that lands the moment it appears under the pointer. (#955)
+- **Settings:** Opening Lock Screen › Widgets no longer crashes Atoll on macOS 15. (#951)
+
+## [3.0.0] - 2026-11-28
+
 ### Highlights
 - **Lyrics that follow the music:** synced lyrics sweep word by word in time with playback — beside the player, pinned under the closed notch, and in a new lyrics column on the lock screen — with NetEase Cloud Music as a fallback source.
 - **A more capable lock screen:** a volume slider under the playback controls, a large-artwork player that opens on lock, a fingerprint unlock animation, colored widgets, a custom weather city and a day-range temperature gauge.
