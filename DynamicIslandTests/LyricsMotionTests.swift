@@ -8,6 +8,7 @@
  * (at your option) any later version.
  */
 
+import Defaults
 import XCTest
 @testable import Atoll
 
@@ -48,6 +49,91 @@ final class LyricsMotionTests: XCTestCase {
         XCTAssertEqual(clock.time(2.1, isPlaying: true), 2.1)
         // A small correction after the jump is held against the new baseline.
         XCTAssertEqual(clock.time(2.05, isPlaying: true), 2.1)
+    }
+
+    // MARK: Lyrics layout
+
+    func testLyricsLayoutDefaultsToClassic() {
+        // Updating must leave existing lyrics users on the standard player.
+        XCTAssertEqual(Defaults.Keys.lyricsLayout.defaultValue, .classic)
+    }
+
+    func testClassicLayoutSizesTheNotchAsBefore() {
+        withLyricsSettings(layout: .classic, calendarBesidePlayer: true) {
+            let base = CGSize(width: 640, height: 200)
+            XCTAssertEqual(inlineLyricsLineHeight, 18)
+            XCTAssertEqual(inlineLyricsAdjustedNotchSize(from: base, isHomeTabActive: true).height, 218)
+            XCTAssertEqual(lyricsRowAdjustedNotchSize(from: base, isHomeTabActive: true), base)
+            XCTAssertFalse(lyricsRowActive())
+        }
+        withLyricsSettings(layout: .classic, calendarBesidePlayer: false) {
+            // The standard player beside the classic panel, as before.
+            let expected = SideLyricsLayout.minimumPlayerWidth
+                + max(0, Defaults[.lyricsPanelWidth])
+                + SideLyricsLayout.hStackSpacing
+                + abs(Defaults[.lyricsPanelOffset])
+                + SideLyricsLayout.combinedInset
+            XCTAssertEqual(sideLyricsRequiredNotchWidth(), expected)
+        }
+    }
+
+    func testLargeLayoutOnlySizesTheNotchForItsRow() {
+        withLyricsSettings(layout: .large, calendarBesidePlayer: true) {
+            let base = CGSize(width: 640, height: 200)
+            XCTAssertTrue(lyricsRowActive())
+            XCTAssertEqual(inlineLyricsAdjustedNotchSize(from: base, isHomeTabActive: true), base)
+            XCTAssertEqual(
+                lyricsRowAdjustedNotchSize(from: base, isHomeTabActive: true).height,
+                200 + SideLyricsLayout.lyricsRowExtraHeight
+            )
+        }
+    }
+
+    func testLyricsOffIgnoresTheLayout() {
+        for layout in LyricsLayoutStyle.allCases {
+            withLyricsSettings(layout: layout, calendarBesidePlayer: true, lyricsEnabled: false) {
+                let base = CGSize(width: 640, height: 200)
+                XCTAssertFalse(lyricsRowActive())
+                XCTAssertEqual(inlineLyricsAdjustedNotchSize(from: base, isHomeTabActive: true), base)
+                XCTAssertEqual(lyricsRowAdjustedNotchSize(from: base, isHomeTabActive: true), base)
+                XCTAssertEqual(sideLyricsRequiredNotchWidth(), 0)
+            }
+        }
+    }
+
+    /// Runs `body` with the settings the home view's lyrics sizing reads, and
+    /// puts them back afterwards.
+    private func withLyricsSettings(
+        layout: LyricsLayoutStyle,
+        calendarBesidePlayer: Bool,
+        lyricsEnabled: Bool = true,
+        _ body: () -> Void
+    ) {
+        let saved = (
+            Defaults[.lyricsLayout], Defaults[.enableLyrics], Defaults[.showCalendar],
+            Defaults[.showCalendarBesideMusicPlayer], Defaults[.enableMinimalisticUI],
+            Defaults[.showStandardMediaControls], Defaults[.autoHideInactiveNotchMediaPlayer],
+            Defaults[.showMirror]
+        )
+        defer {
+            Defaults[.lyricsLayout] = saved.0
+            Defaults[.enableLyrics] = saved.1
+            Defaults[.showCalendar] = saved.2
+            Defaults[.showCalendarBesideMusicPlayer] = saved.3
+            Defaults[.enableMinimalisticUI] = saved.4
+            Defaults[.showStandardMediaControls] = saved.5
+            Defaults[.autoHideInactiveNotchMediaPlayer] = saved.6
+            Defaults[.showMirror] = saved.7
+        }
+        Defaults[.lyricsLayout] = layout
+        Defaults[.enableLyrics] = lyricsEnabled
+        Defaults[.showCalendar] = calendarBesidePlayer
+        Defaults[.showCalendarBesideMusicPlayer] = calendarBesidePlayer
+        Defaults[.enableMinimalisticUI] = false
+        Defaults[.showStandardMediaControls] = true
+        Defaults[.autoHideInactiveNotchMediaPlayer] = false
+        Defaults[.showMirror] = false
+        body()
     }
 
     // MARK: Apple Music local lyrics

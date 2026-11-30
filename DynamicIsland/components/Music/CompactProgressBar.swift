@@ -11,9 +11,9 @@
 import Defaults
 import SwiftUI
 
-/// The player's progress bar in the notch's home view, as Apple Music's mini
-/// player draws it, and one view in both lyrics layouts -- so a layout change
-/// carries the bar to its new place and length rather than swapping bars.
+/// The large lyrics row's progress bar, as Apple Music's mini player draws
+/// it. (The standard player, with or without classic lyrics, keeps
+/// `MusicSliderView`.)
 ///
 /// A thin line at rest. When the pointer comes onto it, it thickens and the
 /// elapsed and remaining times blur in just above its ends over a soft dark

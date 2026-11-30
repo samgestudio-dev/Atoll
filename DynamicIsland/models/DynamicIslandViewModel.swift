@@ -393,12 +393,12 @@ class DynamicIslandViewModel: NSObject, ObservableObject {
     }
 
     /// Switches the home view's lyrics layout and the notch to the size it
-    /// needs together, on the layout morph spring.
+    /// needs together.
     private func applyLyricsLayout(_ layout: LyricsLayoutStyle) {
         guard layout != lyricsLayout else { return }
         let resizes = notchState == .open && !Defaults[.enableMinimalisticUI]
         let target = resizes ? calculateDynamicNotchSize() : notchSize
-        withAnimation(LyricsLayoutMotion.morph) {
+        withAnimation(LyricsLayoutMotion.resize) {
             lyricsLayout = layout
             if resizes, notchSize != target {
                 notchSize = target
@@ -418,9 +418,7 @@ class DynamicIslandViewModel: NSObject, ObservableObject {
 
         let updatedTarget = calculateDynamicNotchSize()
         guard notchSize != updatedTarget else { return }
-        // The same spring the home view moves its parts on when the lyrics
-        // layout changes, so the notch and its contents arrive together.
-        withAnimation(LyricsLayoutMotion.morph) {
+        withAnimation(.smooth) {
             notchSize = updatedTarget
         }
         AppDelegate.shared?.ensureWindowSize(

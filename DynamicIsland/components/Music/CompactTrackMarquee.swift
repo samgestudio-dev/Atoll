@@ -65,8 +65,7 @@ struct CompactTrackMarquee: View, Animatable {
     private static let edgeFade: CGFloat = 16
     /// Default width of the fade in front of the resting text.
     static let defaultLeadingFade: CGFloat = 14
-    /// Travel over which a moving line's leading edge fade comes fully in;
-    /// shared with the classic lyric line (`FadingLyricLine`).
+    /// Travel over which a moving line's leading edge fade comes fully in.
     static let fadeInTravel: CGFloat = 4
 
     @State private var titleWidth: CGFloat = 0
