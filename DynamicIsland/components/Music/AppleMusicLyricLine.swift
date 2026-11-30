@@ -342,6 +342,13 @@ struct AppleMusicLyricLine: View {
     /// its glyphs snap to the pixel grid; a picture glides. Only worth it
     /// for lines near the current one, which are the only ones that move.
     var rasterizes: Bool = false
+    /// A line well away from the one being sung, which nothing will move
+    /// until the column scrolls: drawn as its glyphs alone, in the same
+    /// layout, without the layers, masks and springs a sung line needs.
+    /// SwiftUI revisits every view in the window on every frame anything in
+    /// it changes, so each view left out of a still line is time saved 30
+    /// times a second.
+    var isQuiet: Bool = false
 
     private var isCurrent: Bool { playback != nil }
 
@@ -351,6 +358,35 @@ struct AppleMusicLyricLine: View {
     /// position at that moment. Nothing redraws while playback is paused,
     /// and no other line redraws at all.
     var body: some View {
+        if isQuiet && !isCurrent {
+            quietBody
+        } else {
+            liveBody
+        }
+    }
+
+    /// The same pieces in the same layout, so the line wraps and sits
+    /// exactly where its full form will when it comes up.
+    private var quietBody: some View {
+        let lines = LyricFlowLayout(lineSpacing: lineSpacing) {
+            ForEach(Array(groups.enumerated()), id: \.offset) { _, group in
+                HStack(alignment: .firstTextBaseline, spacing: 0) {
+                    ForEach(Array(group.enumerated()), id: \.offset) { _, syllable in
+                        LyricGlyphs(syllable: syllable, splitsLetters: emphasizes(syllable), fontSize: fontSize, weight: weight, color: idle)
+                    }
+                }
+            }
+        }
+        return Group {
+            if rasterizes {
+                lines.drawingGroup()
+            } else {
+                lines
+            }
+        }
+    }
+
+    private var liveBody: some View {
         TimelineView(.animation(minimumInterval: AppleMusicLyricMotion.frameInterval, paused: !(playback?.isMoving ?? false))) { context in
             let time = playback?.time(context.date)
             LyricFlowLayout(lineSpacing: lineSpacing) {
@@ -554,6 +590,33 @@ private struct LyricSyllableView: View {
     private func swell(letter index: Int, of count: Int) -> Double {
         guard let elapsed else { return 0 }
         return AppleMusicWordMotion.swell(letter: index, of: count, duration: syllable.duration, elapsed: elapsed)
+    }
+}
+
+/// A piece's glyphs and nothing else, for a quiet line. A held syllable
+/// is split into letters as its full form splits it, so the two measure the
+/// same.
+private struct LyricGlyphs: View {
+    let syllable: LyricSyllable
+    let splitsLetters: Bool
+    let fontSize: CGFloat
+    let weight: Font.Weight
+    let color: Color
+
+    var body: some View {
+        if splitsLetters {
+            HStack(alignment: .firstTextBaseline, spacing: 0) {
+                ForEach(Array(Array(syllable.text).enumerated()), id: \.offset) { _, letter in
+                    Text(String(letter))
+                        .font(.system(size: fontSize, weight: weight))
+                        .foregroundStyle(color)
+                }
+            }
+        } else {
+            Text(syllable.text)
+                .font(.system(size: fontSize, weight: weight))
+                .foregroundStyle(color)
+        }
     }
 }
 

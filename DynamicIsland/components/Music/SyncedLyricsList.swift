@@ -449,7 +449,7 @@ private struct FlowingLyricsList: View {
 
                 Group {
                     if isDrawn {
-                        rowContent(row, isCurrent: isCurrent, isHovered: isHovered, isNearCurrent: abs(distance) <= 8)
+                        rowContent(row, isCurrent: isCurrent, isHovered: isHovered, distance: distance)
                     } else {
                         // Out of sight: only its room is kept, at the height
                         // it last had, so the lines around it stay put.
@@ -515,11 +515,11 @@ private struct FlowingLyricsList: View {
     /// line, so a row keeps its identity -- and can animate -- as it becomes
     /// current and as it stops being current.
     @ViewBuilder
-    private func rowContent(_ row: LyricRow, isCurrent: Bool, isHovered: Bool, isNearCurrent: Bool) -> some View {
+    private func rowContent(_ row: LyricRow, isCurrent: Bool, isHovered: Bool, distance: Int) -> some View {
         switch row {
         case let .line(index, _):
-            // No timeline here: the line wakes itself at the moments it
-            // changes, and only the word being sung redraws every frame.
+            // The current line redraws itself on its own 30 fps clock; the
+            // column around it only changes when the line does.
             AppleMusicLyricLine(
                 syllables: syllables[index] ?? [],
                 hasWordTiming: musicManager.syncedLyrics.indices.contains(index)
@@ -531,7 +531,11 @@ private struct FlowingLyricsList: View {
                 unsung: style.unsung,
                 idle: isHovered ? style.sung : style.idle,
                 lineSpacing: style.fontSize * 0.18,
-                rasterizes: isNearCurrent
+                rasterizes: abs(distance) <= 8,
+                // The line being sung and the ones either side of it -- the
+                // next to come up, the last still settling -- keep their full
+                // form; every other line holds still until the column moves.
+                isQuiet: abs(distance) >= 2
             )
             .animation(
                 isHovered ? AppleMusicLyricMotion.highlightSpringIn : AppleMusicLyricMotion.highlightSpringOut,
