@@ -430,11 +430,14 @@ private struct FlowingLyricsList: View {
                     // to frame never makes its neighbours redraw.
                     .compositingGroup()
                     // Apple Music softens every line but the current one by
-                    // its distance, and drops the blur while the reader is
-                    // pointing at or scrolling the lyrics.
-                    .blur(radius: isReading ? 0 : AppleMusicLyricMotion.blurRadius(forDistance: distance, fontSize: style.fontSize))
+                    // its distance. The blur drops while the reader scrolls
+                    // the lyrics, and from a line under the pointer, so the
+                    // line about to be clicked -- and its panel -- read
+                    // sharp.
+                    .blur(radius: isReading || isHovered ? 0 : AppleMusicLyricMotion.blurRadius(forDistance: distance, fontSize: style.fontSize))
                     .animation(AppleMusicLyricMotion.blurAnimation(forDistance: distance), value: focus)
                     .animation(AppleMusicLyricMotion.focusBlur, value: isReading)
+                    .animation(isHovered ? AppleMusicLyricMotion.focusBlur : AppleMusicLyricMotion.unfocusBlur, value: isHovered)
                     .padding(.horizontal, style.horizontalPadding)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .fixedSize(horizontal: false, vertical: true)
