@@ -153,27 +153,45 @@ enum AppleMusicLyricMetrics {
 // MARK: - Word motion
 
 /// How Apple Music moves a word and the letters of a held word, read from
-/// `LyricsX.framework` in Music.app. Each is a spring started once, when the
-/// word (or letter) begins or ends -- not a curve worked out every frame --
-/// so it carries on from wherever it is if playback jumps.
+/// `LyricsX.framework` in Music.app: springs that start when a word (or a
+/// letter) begins and settle on their own.
+///
+/// Music hands those springs to Core Animation, which runs them outside the
+/// app. SwiftUI runs its animations itself, at the full rate of the display,
+/// and has no way to ask for less -- so while a line is being sung its
+/// springs are worked out here, from the same parameters, on the line's own
+/// 30 fps clock (`AppleMusicLyricMotion.frameInterval`). Only when a line is
+/// left do they hand over to SwiftUI, to settle back.
 ///
 /// How far things move (the lift, the swell, the glow) comes from a specs
 /// struct that was not recovered; those stay in `AppleMusicLyricMetrics`.
 enum AppleMusicWordMotion {
     /// A word rises on a slow, soft spring the moment it starts
     /// (`CASpringAnimation` mass 1, stiffness 14, damping 7: a response of
-    /// about 1.7 s, lightly under-damped), and settles back on the same one.
+    /// about 1.7 s, lightly under-damped).
+    static let liftCurve = SpringStep(mass: 1, stiffness: 14, damping: 7)
+    /// The same spring, for settling back when the line is left.
     static let lift = Animation.interpolatingSpring(mass: 1, stiffness: 14, damping: 7)
 
     /// Music builds its springs from a period: mass 1, stiffness
-    /// (2π / period)², damping `ratio` × critical -- SwiftUI's
-    /// `spring(response:dampingFraction:)`. The swell and glow of a held
-    /// word use the word's length as the period, up to 3 s, fully damped.
+    /// (2π / period)², damping `ratio` × critical. The swell and glow of a
+    /// held word use the word's length as the period, up to 3 s, fully
+    /// damped.
+    static func emphasisPeriod(duration: TimeInterval) -> TimeInterval {
+        max(0.05, min(duration, 3))
+    }
+
+    static func emphasisCurve(duration: TimeInterval) -> SpringStep {
+        SpringStep(response: emphasisPeriod(duration: duration), dampingFraction: 1)
+    }
+
+    /// The same spring, for settling back when the line is left.
     static func emphasisSpring(duration: TimeInterval) -> Animation {
-        .spring(response: max(0.05, min(duration, 3)), dampingFraction: 1)
+        .spring(response: emphasisPeriod(duration: duration), dampingFraction: 1)
     }
 
     /// The glow fades on a fixed 1.5 s period.
+    static let glowFadeCurve = SpringStep(response: 1.5, dampingFraction: 1)
     static let glowFade = Animation.spring(response: 1.5, dampingFraction: 1)
 
     /// Delay between one letter's swell and the next: 0.4 of a letter's
@@ -183,13 +201,68 @@ enum AppleMusicWordMotion {
         return min(0.4 * duration / Double(letters), 0.4)
     }
 
-    /// Whether a letter is swollen at `elapsed` seconds into its word: from
-    /// its stagger, for twice its share of the word.
-    static func isLetterSwollen(_ index: Int, of letters: Int, duration: TimeInterval, elapsed: TimeInterval) -> Bool {
-        guard letters > 0, duration > 0 else { return false }
+    /// How far a word has risen, 0...~1, `elapsed` seconds after it began.
+    static func lift(elapsed: TimeInterval) -> Double {
+        liftCurve.value(at: elapsed)
+    }
+
+    /// How swollen a letter of a held word is, 0...~1, `elapsed` seconds
+    /// into the word. Each letter springs up at its stagger and is sent
+    /// back down twice its share of the word later, on the word's spring --
+    /// the second spring subtracting from the first, as a spring retargeted
+    /// part way through does.
+    static func swell(letter index: Int, of letters: Int, duration: TimeInterval, elapsed: TimeInterval) -> Double {
+        guard letters > 0, duration > 0 else { return 0 }
+        let curve = emphasisCurve(duration: duration)
         let start = Double(index) * letterStagger(duration: duration, letters: letters)
         let hold = 2 * duration / Double(letters)
-        return elapsed >= start && elapsed < start + hold
+        return curve.value(at: elapsed - start) - curve.value(at: elapsed - start - hold)
+    }
+
+    /// How strongly a held word glows, 0...1: up on the word's spring from
+    /// its start, then fading on a 1.5 s one from its end.
+    static func glow(duration: TimeInterval, elapsed: TimeInterval) -> Double {
+        guard elapsed >= 0 else { return 0 }
+        let curve = emphasisCurve(duration: duration)
+        guard elapsed >= duration else { return curve.value(at: elapsed) }
+        return curve.value(at: duration) * (1 - glowFadeCurve.value(at: elapsed - duration))
+    }
+}
+
+/// The position of a spring released from rest at 0 towards 1, `t`
+/// seconds after release: the motion `CASpringAnimation` and SwiftUI's
+/// springs produce, worked out directly so it can be sampled at any rate.
+struct SpringStep {
+    /// Undamped angular frequency, in radians per second.
+    let omega: Double
+    /// Damping as a fraction of critical damping.
+    let zeta: Double
+
+    init(mass: Double, stiffness: Double, damping: Double) {
+        omega = (stiffness / mass).squareRoot()
+        zeta = damping / (2 * (stiffness * mass).squareRoot())
+    }
+
+    /// SwiftUI's `spring(response:dampingFraction:)`: the response is the
+    /// period of the undamped spring.
+    init(response: Double, dampingFraction: Double) {
+        omega = 2 * .pi / response
+        zeta = dampingFraction
+    }
+
+    func value(at t: Double) -> Double {
+        guard t > 0 else { return 0 }
+        if zeta < 1 {
+            let damped = omega * (1 - zeta * zeta).squareRoot()
+            return 1 - exp(-zeta * omega * t) * (cos(damped * t) + zeta * omega / damped * sin(damped * t))
+        }
+        if zeta == 1 {
+            return 1 - exp(-omega * t) * (1 + omega * t)
+        }
+        let root = (zeta * zeta - 1).squareRoot()
+        let fast = -omega * (zeta + root)
+        let slow = -omega * (zeta - root)
+        return 1 + (fast * exp(slow * t) - slow * exp(fast * t)) / (slow - fast)
     }
 }
 
@@ -203,6 +276,12 @@ enum AppleMusicWordMotion {
 /// struct filled in elsewhere in the app, which was not recovered, so those
 /// are tuned by eye against the Mac app.
 enum AppleMusicLyricMotion {
+    /// The rate the line being sung is redrawn at. The notch is small, and
+    /// a sweep across a word or a rise of a few points reads as smooth at 30
+    /// frames a second; full rate is kept for the moments the whole column
+    /// moves -- a new line, or the reader scrolling -- which SwiftUI animates.
+    static let frameInterval: TimeInterval = 1.0 / 30.0
+
     /// `CAMediaTimingFunction(controlPoints: 0.33, 0, 0.67, 1)`, the curve on
     /// every blur filter animation of a lyric line.
     static func standard(duration: TimeInterval) -> Animation {
@@ -252,8 +331,8 @@ struct AppleMusicLyricLine: View {
     let hasWordTiming: Bool
     let fontSize: CGFloat
     let weight: Font.Weight
-    /// Playback position, while this is the current line; nil otherwise.
-    let time: TimeInterval?
+    /// Where playback is, while this is the current line; nil otherwise.
+    let playback: LyricPlayback?
     let sung: Color
     let unsung: Color
     let idle: Color
@@ -264,24 +343,32 @@ struct AppleMusicLyricLine: View {
     /// for lines near the current one, which are the only ones that move.
     var rasterizes: Bool = false
 
-    private var isCurrent: Bool { time != nil }
+    private var isCurrent: Bool { playback != nil }
 
+    /// While this is the line being sung, it redraws itself on its own clock
+    /// at `AppleMusicLyricMotion.frameInterval`: the sweep, the rise of each
+    /// word and the swell of a held one are all worked out from the song
+    /// position at that moment. Nothing redraws while playback is paused,
+    /// and no other line redraws at all.
     var body: some View {
-        LyricFlowLayout(lineSpacing: lineSpacing) {
-            ForEach(Array(groups.enumerated()), id: \.offset) { _, group in
-                HStack(alignment: .firstTextBaseline, spacing: 0) {
-                    ForEach(Array(group.enumerated()), id: \.offset) { _, syllable in
-                        LyricSyllableView(
-                            syllable: syllable,
-                            emphasizes: emphasizes(syllable),
-                            fontSize: fontSize,
-                            weight: weight,
-                            time: time,
-                            sung: sung,
-                            unsung: unsung,
-                            idle: idle,
-                            rasterizes: rasterizes
-                        )
+        TimelineView(.animation(minimumInterval: AppleMusicLyricMotion.frameInterval, paused: !(playback?.isMoving ?? false))) { context in
+            let time = playback?.time(context.date)
+            LyricFlowLayout(lineSpacing: lineSpacing) {
+                ForEach(Array(groups.enumerated()), id: \.offset) { _, group in
+                    HStack(alignment: .firstTextBaseline, spacing: 0) {
+                        ForEach(Array(group.enumerated()), id: \.offset) { _, syllable in
+                            LyricSyllableView(
+                                syllable: syllable,
+                                emphasizes: emphasizes(syllable),
+                                fontSize: fontSize,
+                                weight: weight,
+                                time: time,
+                                sung: sung,
+                                unsung: unsung,
+                                idle: idle,
+                                rasterizes: rasterizes
+                            )
+                        }
                     }
                 }
             }
@@ -314,6 +401,17 @@ struct AppleMusicLyricLine: View {
     }
 }
 
+// MARK: - Playback
+
+/// Where playback is, for the line being sung.
+struct LyricPlayback {
+    /// Song position at a moment. Read once a frame, in order, so it may
+    /// hold back small backward corrections (see `LyricClock`).
+    let time: (Date) -> TimeInterval
+    /// Whether the position is moving -- playing at a rate above zero.
+    let isMoving: Bool
+}
+
 // MARK: - Syllable
 
 private struct LyricSyllableView: View {
@@ -321,6 +419,7 @@ private struct LyricSyllableView: View {
     let emphasizes: Bool
     let fontSize: CGFloat
     let weight: Font.Weight
+    /// Song position this frame, while this is the current line.
     let time: TimeInterval?
     let sung: Color
     let unsung: Color
@@ -344,18 +443,15 @@ private struct LyricSyllableView: View {
         time.map { $0 - syllable.start }
     }
 
-    /// Whether the word has started. The rise is a spring set off by this
-    /// flipping -- once, when the word begins -- rather than a height
-    /// recomputed every frame.
-    private var isLifted: Bool {
-        guard let elapsed else { return false }
-        return elapsed >= 0
+    /// How far the word has risen: Music's spring, sampled at this frame.
+    private var lift: Double {
+        elapsed.map(AppleMusicWordMotion.lift(elapsed:)) ?? 0
     }
 
-    /// Whether a held syllable glows: from its start to its end.
-    private var isGlowing: Bool {
-        guard emphasizes, let elapsed else { return false }
-        return elapsed >= 0 && elapsed < syllable.duration
+    /// How strongly a held syllable glows.
+    private var glow: Double {
+        guard emphasizes, let elapsed else { return 0 }
+        return AppleMusicWordMotion.glow(duration: syllable.duration, elapsed: elapsed)
     }
 
     var body: some View {
@@ -368,7 +464,7 @@ private struct LyricSyllableView: View {
                 glyphs(color: sung)
                     .mask {
                         GeometryReader { proxy in
-                            fill(width: proxy.size.width, progress: progress)
+                            Self.fill(width: proxy.size.width, progress: progress, fontSize: fontSize)
                         }
                         // The fill follows playback directly and is never
                         // animated: when the line changes, only the fade runs.
@@ -377,8 +473,10 @@ private struct LyricSyllableView: View {
             )
             .opacity(isCurrent ? 1 : 0)
         }
-        .subpixelOffset(y: isLifted ? -fontSize * AppleMusicLyricMetrics.liftEm : 0)
-        .animation(AppleMusicWordMotion.lift, value: isLifted)
+        .subpixelOffset(y: -fontSize * AppleMusicLyricMetrics.liftEm * CGFloat(lift))
+        // While the line is sung the rise is sampled frame by frame; when it
+        // is left, SwiftUI settles the word back down on the same spring.
+        .animation(isCurrent ? nil : AppleMusicWordMotion.lift, value: isCurrent)
     }
 
     /// Only an emphasised syllable carries a shadow, and it carries one for
@@ -392,13 +490,10 @@ private struct LyricSyllableView: View {
         if emphasizes {
             content
                 .shadow(
-                    color: sung.opacity(isGlowing ? AppleMusicLyricMetrics.glowOpacity : 0.001),
+                    color: sung.opacity(max(0.001, AppleMusicLyricMetrics.glowOpacity * glow)),
                     radius: fontSize * AppleMusicLyricMetrics.glowRadiusEm
                 )
-                .animation(
-                    isGlowing ? AppleMusicWordMotion.emphasisSpring(duration: syllable.duration) : AppleMusicWordMotion.glowFade,
-                    value: isGlowing
-                )
+                .animation(isCurrent ? nil : AppleMusicWordMotion.glowFade, value: isCurrent)
         } else {
             content
         }
@@ -407,7 +502,7 @@ private struct LyricSyllableView: View {
     /// The sung colour up to the edge, clear after it, with a soft edge
     /// `featherEm` wide that travels from just before the syllable to just
     /// past it -- so the syllable starts fully unsung and ends fully sung.
-    private func fill(width: CGFloat, progress: Double) -> some View {
+    private static func fill(width: CGFloat, progress: Double, fontSize: CGFloat) -> some View {
         let feather = fontSize * AppleMusicLyricMetrics.featherEm
         let safeWidth = max(width, 1)
         let center = -feather / 2 + CGFloat(progress) * (safeWidth + feather)
@@ -424,15 +519,15 @@ private struct LyricSyllableView: View {
             let letters = Array(syllable.text)
             HStack(alignment: .firstTextBaseline, spacing: 0) {
                 ForEach(Array(letters.enumerated()), id: \.offset) { index, letter in
-                    let swollen = isSwollen(letter: index, of: letters.count)
+                    let swell = CGFloat(swell(letter: index, of: letters.count))
                     rasterized(
                         Text(String(letter))
                             .font(.system(size: fontSize, weight: weight))
                             .foregroundStyle(color)
                     )
-                    .scaleEffect(swollen ? 1 + AppleMusicLyricMetrics.emphasisScale : 1, anchor: .bottom)
-                    .subpixelOffset(y: swollen ? -fontSize * AppleMusicLyricMetrics.emphasisLiftEm : 0)
-                    .animation(AppleMusicWordMotion.emphasisSpring(duration: syllable.duration), value: swollen)
+                    .scaleEffect(1 + AppleMusicLyricMetrics.emphasisScale * swell, anchor: .bottom)
+                    .subpixelOffset(y: -fontSize * AppleMusicLyricMetrics.emphasisLiftEm * swell)
+                    .animation(isCurrent ? nil : AppleMusicWordMotion.emphasisSpring(duration: syllable.duration), value: isCurrent)
                 }
             }
         } else {
@@ -454,11 +549,11 @@ private struct LyricSyllableView: View {
     }
 
     /// Each letter of a held word swells in turn and settles again, as
-    /// Music does it: a stagger of 0.4 of a letter's share of the word
-    /// (at most 0.4 s), held for twice that share, on the word's spring.
-    private func isSwollen(letter index: Int, of count: Int) -> Bool {
-        guard let elapsed else { return false }
-        return AppleMusicWordMotion.isLetterSwollen(index, of: count, duration: syllable.duration, elapsed: elapsed)
+    /// Music does it: a stagger of 0.4 of a letter's share of the word (at
+    /// most 0.4 s), held for twice that share, on the word's spring.
+    private func swell(letter index: Int, of count: Int) -> Double {
+        guard let elapsed else { return 0 }
+        return AppleMusicWordMotion.swell(letter: index, of: count, duration: syllable.duration, elapsed: elapsed)
     }
 }
 

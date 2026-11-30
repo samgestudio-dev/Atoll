@@ -80,7 +80,7 @@ struct CompactProgressBar: View {
             let tint = self.tint
             // Paused whenever the position cannot move or is not shown: a live
             // stream draws no position, and at a rate of 0 it stands still.
-            TimelineView(.animation(paused: !musicManager.isPlaying || isScrubbing
+            TimelineView(.animation(minimumInterval: PlaybackProgressRefresh.interval, paused: !musicManager.isPlaying || isScrubbing
                 || musicManager.isLiveStream || musicManager.playbackRate == 0)) { timeline in
                 let position = scrubPosition ?? musicManager.estimatedPlaybackPosition(at: timeline.date)
                 ZStack(alignment: .topLeading) {
@@ -197,4 +197,12 @@ struct CompactProgressBar: View {
             return .white
         }
     }
+}
+
+/// How often a playback progress bar is redrawn while playing. It creeps a
+/// point or so a second, so a dozen-odd frames a second already look
+/// continuous, and each frame drawn redraws the notch around it. Dragging
+/// it pauses the timeline and moves with the pointer instead.
+enum PlaybackProgressRefresh {
+    static let interval: TimeInterval = 1.0 / 15.0
 }

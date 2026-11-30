@@ -418,13 +418,24 @@ private struct FlowingLyricsList: View {
     private func column(focus: Int, shift: CGFloat) -> some View {
         let current = musicManager.currentLyricIndex
 
+        let tops = rowTops()
+
         return VStack(alignment: .leading, spacing: style.lineSpacing) {
             ForEach(Array(rows.enumerated()), id: \.element.id) { position, row in
                 let distance = position - focus
                 let isCurrent = row.index == current
                 let isHovered = hoveredRow == row.index && !isCurrent && canSeek(to: row)
+                let isDrawn = isDrawn(row, at: position, distance: distance, tops: tops, shift: shift)
 
-                rowContent(row, isCurrent: isCurrent, isHovered: isHovered, isNearCurrent: abs(distance) <= 8)
+                Group {
+                    if isDrawn {
+                        rowContent(row, isCurrent: isCurrent, isHovered: isHovered, isNearCurrent: abs(distance) <= 8)
+                    } else {
+                        // Out of sight: only its room is kept, at the height
+                        // it last had, so the lines around it stay put.
+                        Color.clear.frame(height: height(of: row))
+                    }
+                }
                     .background { highlight(isHovered: isHovered) }
                     // Its own layer, so what the current line does from frame
                     // to frame never makes its neighbours redraw.
@@ -442,11 +453,15 @@ private struct FlowingLyricsList: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .fixedSize(horizontal: false, vertical: true)
                     .background {
-                        GeometryReader { proxy in
-                            Color.clear.preference(
-                                key: FlowingRowHeightsKey.self,
-                                value: [row.index: proxy.size.height]
-                            )
+                        // Only a drawn row is measured; a stand-in would
+                        // report its own guessed height back.
+                        if isDrawn {
+                            GeometryReader { proxy in
+                                Color.clear.preference(
+                                    key: FlowingRowHeightsKey.self,
+                                    value: [row.index: proxy.size.height]
+                                )
+                            }
                         }
                     }
                     .contentShape(Rectangle())
@@ -469,44 +484,59 @@ private struct FlowingLyricsList: View {
                     )
             }
         }
-        .onPreferenceChange(FlowingRowHeightsKey.self) { rowHeights = $0 }
+        // Merged, not replaced: rows out of sight report nothing, and keep the
+        // height they were last measured at.
+        .onPreferenceChange(FlowingRowHeightsKey.self) { heights in
+            rowHeights.merge(heights) { _, measured in measured }
+        }
     }
 
     /// Every row sits in its own timeline, paused unless it is the current
     /// line, so a row keeps its identity -- and can animate -- as it becomes
     /// current and as it stops being current.
+    @ViewBuilder
     private func rowContent(_ row: LyricRow, isCurrent: Bool, isHovered: Bool, isNearCurrent: Bool) -> some View {
-        // Paced by the display: a 60 fps sweep judders on a 120 Hz screen.
-        return TimelineView(.animation(paused: !isCurrent || !musicManager.isPlaying)) { timeline in
-            let time: TimeInterval? = isCurrent
-                ? clock.time(musicManager.lyricPlaybackPosition(at: timeline.date), isPlaying: musicManager.isPlaying)
-                : nil
-            switch row {
-            case let .line(index, _):
-                AppleMusicLyricLine(
-                    syllables: syllables[index] ?? [],
-                    hasWordTiming: musicManager.syncedLyrics.indices.contains(index)
-                        && musicManager.syncedLyrics[index].words != nil,
-                    fontSize: style.fontSize,
-                    weight: style.currentWeight,
-                    time: time,
-                    sung: style.sung,
-                    unsung: style.unsung,
-                    idle: isHovered ? style.sung : style.idle,
-                    lineSpacing: style.fontSize * 0.18,
-                    rasterizes: isNearCurrent
-                )
-                .animation(
-                    isHovered ? AppleMusicLyricMotion.highlightSpringIn : AppleMusicLyricMotion.highlightSpringOut,
-                    value: isHovered
-                )
-            case .instrumental:
+        switch row {
+        case let .line(index, _):
+            // No timeline here: the line wakes itself at the moments it
+            // changes, and only the word being sung redraws every frame.
+            AppleMusicLyricLine(
+                syllables: syllables[index] ?? [],
+                hasWordTiming: musicManager.syncedLyrics.indices.contains(index)
+                    && musicManager.syncedLyrics[index].words != nil,
+                fontSize: style.fontSize,
+                weight: style.currentWeight,
+                playback: isCurrent ? playback : nil,
+                sung: style.sung,
+                unsung: style.unsung,
+                idle: isHovered ? style.sung : style.idle,
+                lineSpacing: style.fontSize * 0.18,
+                rasterizes: isNearCurrent
+            )
+            .animation(
+                isHovered ? AppleMusicLyricMotion.highlightSpringIn : AppleMusicLyricMotion.highlightSpringOut,
+                value: isHovered
+            )
+        case .instrumental:
+            // Paced by the display: a 60 fps sweep judders on a 120 Hz screen.
+            TimelineView(.animation(paused: !isCurrent || !musicManager.isPlaying)) { timeline in
                 notes(
                     isCurrent: isCurrent,
                     progress: isCurrent ? musicManager.currentLyricSweepProgress(at: timeline.date) : 0
                 )
             }
         }
+    }
+
+    /// Where playback is, for the line being sung. Rebuilt whenever the
+    /// player reports a new position.
+    private var playback: LyricPlayback {
+        let manager = musicManager
+        let clock = clock
+        return LyricPlayback(
+            time: { clock.time(manager.lyricPlaybackPosition(at: $0), isPlaying: manager.isPlaying) },
+            isMoving: manager.isPlaying && manager.playbackRate > 0
+        )
     }
 
     /// Apple Music marks the line under the pointer, one that can be clicked
@@ -616,8 +646,35 @@ private struct FlowingLyricsList: View {
     private func top(ofRowAt position: Int) -> CGFloat {
         guard position > 0 else { return 0 }
         return rows[..<position].reduce(0) { sum, row in
-            sum + (rowHeights[row.index] ?? 0) + style.lineSpacing
+            sum + height(of: row) + style.lineSpacing
         }
+    }
+
+    /// The top of every row, and the bottom of the last, in one pass.
+    private func rowTops() -> [CGFloat] {
+        var tops: [CGFloat] = [0]
+        tops.reserveCapacity(rows.count + 1)
+        for row in rows {
+            tops.append(tops[tops.count - 1] + height(of: row) + style.lineSpacing)
+        }
+        return tops
+    }
+
+    /// A row's measured height, or one line's worth until it has been drawn.
+    private func height(of row: LyricRow) -> CGFloat {
+        rowHeights[row.index] ?? style.fontSize * 1.25
+    }
+
+    /// Whether a row is drawn at all. Drawing is what costs -- SwiftUI
+    /// revisits every drawn row each frame the line being sung moves -- so
+    /// rows well out of the panel are left out; the lines either side of the
+    /// current one always stay, for the moment the current line changes.
+    private func isDrawn(_ row: LyricRow, at position: Int, distance: Int, tops: [CGFloat], shift: CGFloat) -> Bool {
+        guard viewportHeight > 0, abs(distance) > 2 else { return true }
+        let margin = viewportHeight * 0.5
+        let top = tops[position] + shift
+        let bottom = tops[position + 1] - style.lineSpacing + shift
+        return bottom >= -margin && top <= viewportHeight + margin
     }
 
     /// Rows below the current one follow it in turn; rows above leave at once.
