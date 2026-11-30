@@ -116,6 +116,40 @@ final class LyricsMotionTests: XCTestCase {
         }
     }
 
+    // MARK: Layer line
+
+    func testSweepStartsBeforeThePieceAndEndsPastIt() {
+        let start = LyricLayerTiming.sweep(width: 100, feather: 10, progress: 0)
+        XCTAssertEqual(start.fill, 0)
+        XCTAssertEqual(start.edge, -10, accuracy: 0.0001)
+        let end = LyricLayerTiming.sweep(width: 100, feather: 10, progress: 1)
+        XCTAssertEqual(end.fill, 100, accuracy: 0.0001)
+        XCTAssertEqual(end.edge, 100, accuracy: 0.0001)
+    }
+
+    func testLayerLettersSwellInTurn() {
+        // 4 letters over 1.2 s: each starts 0.12 s after the last and stays
+        // up for 0.6 s.
+        let swollen = { (letter: Int, at: TimeInterval) in
+            LyricLayerTiming.isLetterSwollen(letter, of: 4, duration: 1.2, elapsed: at)
+        }
+        XCTAssertFalse(swollen(0, -0.01))
+        XCTAssertTrue(swollen(0, 0))
+        XCTAssertFalse(swollen(1, 0.1))
+        XCTAssertTrue(swollen(1, 0.13))
+        XCTAssertFalse(swollen(0, 0.61))
+        XCTAssertFalse(swollen(3, 0.97))
+    }
+
+    func testPeriodSpringMatchesSwiftUIs() {
+        // mass 1, stiffness (2π/p)², critical damping 2√k.
+        let spring = LyricLayerTiming.spring(period: 1.5)
+        XCTAssertEqual(spring.mass, 1)
+        XCTAssertEqual(spring.stiffness, pow(2 * .pi / 1.5, 2), accuracy: 0.0001)
+        XCTAssertEqual(spring.damping, 2 * spring.stiffness.squareRoot(), accuracy: 0.0001)
+        XCTAssertEqual(SpringStep(mass: spring.mass, stiffness: spring.stiffness, damping: spring.damping).zeta, 1, accuracy: 0.0001)
+    }
+
     // MARK: Clock
 
     func testSmallStepBackIsHeld() {

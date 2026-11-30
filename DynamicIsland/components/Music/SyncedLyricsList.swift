@@ -426,10 +426,14 @@ private struct FlowingLyricsList: View {
                 let isCurrent = row.index == current
                 let isHovered = hoveredRow == row.index && !isCurrent && canSeek(to: row)
                 let isDrawn = isDrawn(row, at: position, distance: distance, tops: tops, shift: shift)
+                let blur = isReading || isHovered ? 0 : AppleMusicLyricMotion.blurRadius(forDistance: distance, fontSize: style.fontSize)
+                // The line being sung, and the one just left while it fades
+                // and settles, are drawn in layers (`LyricLayerLine`).
+                let isLayered = distance == 0 || distance == -1
 
                 Group {
                     if isDrawn {
-                        rowContent(row, isCurrent: isCurrent, isHovered: isHovered, distance: distance)
+                        rowContent(row, isCurrent: isCurrent, isHovered: isHovered, distance: distance, isLayered: isLayered, blur: blur)
                     } else {
                         // Out of sight: only its room is kept, at the height
                         // it last had, so the lines around it stay put.
@@ -445,7 +449,8 @@ private struct FlowingLyricsList: View {
                     // the lyrics, and from a line under the pointer, so the
                     // line about to be clicked -- and its panel -- read
                     // sharp.
-                    .blur(radius: isReading || isHovered ? 0 : AppleMusicLyricMotion.blurRadius(forDistance: distance, fontSize: style.fontSize))
+                    // A line drawn in layers blurs itself.
+                    .blur(radius: isLayered ? 0 : blur)
                     .animation(AppleMusicLyricMotion.blurAnimation(forDistance: distance), value: focus)
                     .animation(AppleMusicLyricMotion.focusBlur, value: isReading)
                     .animation(isHovered ? AppleMusicLyricMotion.focusBlur : AppleMusicLyricMotion.unfocusBlur, value: isHovered)
@@ -495,32 +500,57 @@ private struct FlowingLyricsList: View {
     /// line, so a row keeps its identity -- and can animate -- as it becomes
     /// current and as it stops being current.
     @ViewBuilder
-    private func rowContent(_ row: LyricRow, isCurrent: Bool, isHovered: Bool, distance: Int) -> some View {
+    private func rowContent(_ row: LyricRow, isCurrent: Bool, isHovered: Bool, distance: Int, isLayered: Bool, blur: CGFloat) -> some View {
         switch row {
         case let .line(index, _):
-            // The current line redraws itself on its own 30 fps clock; the
-            // column around it only changes when the line does.
-            AppleMusicLyricLine(
-                syllables: syllables[index] ?? [],
-                hasWordTiming: musicManager.syncedLyrics.indices.contains(index)
-                    && musicManager.syncedLyrics[index].words != nil,
+            let pieces = syllables[index] ?? []
+            let hasWordTiming = musicManager.syncedLyrics.indices.contains(index)
+                && musicManager.syncedLyrics[index].words != nil
+            let layout = AppleMusicLyricLine(
+                syllables: pieces,
+                hasWordTiming: hasWordTiming,
                 fontSize: style.fontSize,
                 weight: style.currentWeight,
-                playback: isCurrent ? playback : nil,
+                playback: nil,
                 sung: style.sung,
                 unsung: style.unsung,
                 idle: isHovered ? style.sung : style.idle,
                 lineSpacing: style.fontSize * 0.18,
-                rasterizes: abs(distance) <= 8,
-                // The line being sung and the ones either side of it -- the
-                // next to come up, the last still settling -- keep their full
-                // form; every other line holds still until the column moves.
-                isQuiet: abs(distance) >= 2
+                rasterizes: !isLayered && abs(distance) <= 8,
+                // Every line but the layered ones holds still until the
+                // column moves: glyphs only.
+                isQuiet: true,
+                reportsPieces: isLayered
             )
-            .animation(
-                isHovered ? AppleMusicLyricMotion.highlightSpringIn : AppleMusicLyricMotion.highlightSpringOut,
-                value: isHovered
-            )
+            if isLayered {
+                // Laid out by SwiftUI, unseen; drawn in layers over the top.
+                layout
+                    .hidden()
+                    .overlayPreferenceValue(LyricPieceAnchors.self) { anchors in
+                        GeometryReader { proxy in
+                            LyricLayerLine(
+                                syllables: pieces,
+                                emphasized: Set(pieces.indices.filter {
+                                    AppleMusicLyricLine.emphasizes(pieces[$0], hasWordTiming: hasWordTiming)
+                                }),
+                                frames: anchors.mapValues { proxy[$0] },
+                                fontSize: style.fontSize,
+                                weight: style.currentWeight,
+                                sung: style.sung,
+                                unsung: style.unsung,
+                                idle: style.idle,
+                                playback: isCurrent ? playback : nil,
+                                isHovered: isHovered,
+                                blurRadius: blur
+                            )
+                        }
+                    }
+            } else {
+                layout.animation(
+                    isHovered ? AppleMusicLyricMotion.highlightSpringIn : AppleMusicLyricMotion.highlightSpringOut,
+                    value: isHovered
+                )
+            }
         case .instrumental:
             // Paced by the display: a 60 fps sweep judders on a 120 Hz screen.
             TimelineView(.animation(paused: !isCurrent || !musicManager.isPlaying)) { timeline in
