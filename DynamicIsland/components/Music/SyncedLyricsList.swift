@@ -368,6 +368,11 @@ private struct FlowingLyricsList: View {
     @State private var scrollMonitor: Any?
     @State private var clock = LyricClock()
 
+    /// While the reader scrolls through the lyrics every line is sharp. Not
+    /// while the pointer is merely over them, as in Music.app: the notch is
+    /// open only while the pointer is in it, so the blur would never show.
+    private var isReading: Bool { browseTop != nil }
+
     var body: some View {
         GeometryReader { geo in
             // Worked out once for the column and its bottom fade, which both
@@ -437,11 +442,19 @@ private struct FlowingLyricsList: View {
             ForEach(Array(rows.enumerated()), id: \.element.id) { position, row in
                 let distance = position - focus
                 let isCurrent = row.index == current
+                let isHovered = hoveredRow == row.index && !isCurrent && canSeek(to: row)
 
-                rowContent(row, isCurrent: isCurrent, isNearCurrent: abs(distance) <= 8)
+                rowContent(row, isCurrent: isCurrent, isHovered: isHovered, isNearCurrent: abs(distance) <= 8)
+                    .background { highlight(isHovered: isHovered) }
                     // Its own layer, so what the current line does from frame
                     // to frame never makes its neighbours redraw.
                     .compositingGroup()
+                    // Apple Music softens every line but the current one by
+                    // its distance, and drops the blur while the reader is
+                    // pointing at or scrolling the lyrics.
+                    .blur(radius: isReading ? 0 : AppleMusicLyricMotion.blurRadius(forDistance: distance, fontSize: style.fontSize))
+                    .animation(AppleMusicLyricMotion.blurAnimation(forDistance: distance), value: focus)
+                    .animation(AppleMusicLyricMotion.focusBlur, value: isReading)
                     .padding(.horizontal, style.horizontalPadding)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .fixedSize(horizontal: false, vertical: true)
@@ -479,11 +492,7 @@ private struct FlowingLyricsList: View {
     /// Every row sits in its own timeline, paused unless it is the current
     /// line, so a row keeps its identity -- and can animate -- as it becomes
     /// current and as it stops being current.
-    private func rowContent(_ row: LyricRow, isCurrent: Bool, isNearCurrent: Bool) -> some View {
-        // Apple Music marks the line under the pointer, one that can be
-        // clicked to jump to, by drawing it white -- no background.
-        let isHovered = hoveredRow == row.index && !isCurrent && canSeek(to: row)
-
+    private func rowContent(_ row: LyricRow, isCurrent: Bool, isHovered: Bool, isNearCurrent: Bool) -> some View {
         // Paced by the display: a 60 fps sweep judders on a 120 Hz screen.
         return TimelineView(.animation(paused: !isCurrent || !musicManager.isPlaying)) { timeline in
             let time: TimeInterval? = isCurrent
@@ -504,7 +513,10 @@ private struct FlowingLyricsList: View {
                     lineSpacing: style.fontSize * 0.18,
                     rasterizes: isNearCurrent
                 )
-                .animation(.easeOut(duration: 0.18), value: isHovered)
+                .animation(
+                    isHovered ? AppleMusicLyricMotion.highlightSpringIn : AppleMusicLyricMotion.highlightSpringOut,
+                    value: isHovered
+                )
             case .instrumental:
                 notes(
                     isCurrent: isCurrent,
@@ -512,6 +524,21 @@ private struct FlowingLyricsList: View {
                 )
             }
         }
+    }
+
+    /// Apple Music marks the line under the pointer, one that can be clicked
+    /// to jump to, by drawing it white over a faint rounded panel
+    /// (`SyncedLyricsLineLayer.backgroundLayer`, continuous corners).
+    private func highlight(isHovered: Bool) -> some View {
+        RoundedRectangle(cornerRadius: style.fontSize * 0.5, style: .continuous)
+            .fill(style.sung.opacity(0.08))
+            .padding(.horizontal, -style.horizontalPadding * 0.5)
+            .padding(.vertical, -style.lineSpacing * 0.5)
+            .opacity(isHovered ? 1 : 0)
+            .animation(
+                isHovered ? AppleMusicLyricMotion.highlightIn : AppleMusicLyricMotion.highlightOut,
+                value: isHovered
+            )
     }
 
     private func notes(isCurrent: Bool, progress: Double) -> some View {

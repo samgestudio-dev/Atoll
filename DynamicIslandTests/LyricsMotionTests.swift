@@ -34,6 +34,28 @@ final class LyricsMotionTests: XCTestCase {
         XCTAssertEqual(try XCTUnwrap(syllables.last).end, 12, accuracy: 0.0001)
     }
 
+    // MARK: Line blur
+
+    func testCurrentLineIsSharp() {
+        XCTAssertEqual(AppleMusicLyricMotion.blurRadius(forDistance: 0, fontSize: 20), 0)
+    }
+
+    func testBlurGrowsWithDistanceEitherWay() {
+        let one = AppleMusicLyricMotion.blurRadius(forDistance: 1, fontSize: 20)
+        let two = AppleMusicLyricMotion.blurRadius(forDistance: 2, fontSize: 20)
+        XCTAssertGreaterThan(one, 0)
+        XCTAssertGreaterThan(two, one)
+        XCTAssertEqual(AppleMusicLyricMotion.blurRadius(forDistance: -2, fontSize: 20), two)
+    }
+
+    func testBlurStopsGrowingPastTheLimit() {
+        let limit = AppleMusicLyricMotion.maximumBlurLines
+        XCTAssertEqual(
+            AppleMusicLyricMotion.blurRadius(forDistance: limit + 5, fontSize: 20),
+            AppleMusicLyricMotion.blurRadius(forDistance: limit, fontSize: 20)
+        )
+    }
+
     // MARK: Clock
 
     func testSmallStepBackIsHeld() {
