@@ -20,4 +20,7 @@ import SwiftUI
 enum LyricsLayoutMotion {
     /// The spring the notch resizes on.
     static let resize = Animation.spring(response: 0.5, dampingFraction: 0.88)
+    /// How long the resize is treated as running: the window keeps room for
+    /// both layouts until then (`DynamicIslandViewModel.applyLyricsLayout`).
+    static let resizeDuration: TimeInterval = 0.5
 }

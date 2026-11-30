@@ -392,25 +392,65 @@ class DynamicIslandViewModel: NSObject, ObservableObject {
             .store(in: &cancellables)
     }
 
+    /// Settles the window to the new lyrics layout's size once the notch
+    /// has finished resizing (`applyLyricsLayout`).
+    private var lyricsLayoutWindowSettle: DispatchWorkItem?
+
     /// Switches the home view's lyrics layout and the notch to the size it
     /// needs together.
+    ///
+    /// The window is sized first, and never smaller than either layout while
+    /// the notch animates between them: the outgoing layout is still on
+    /// screen during the change, and content larger than the window is cut
+    /// off at its edges. Growing, the window takes the new size before the
+    /// layout flips; shrinking, it keeps the old size until the resize has
+    /// run, then settles. `resizeWindow` centres the window on its screen
+    /// every time, so it stays centred throughout.
     private func applyLyricsLayout(_ layout: LyricsLayoutStyle) {
         guard layout != lyricsLayout else { return }
-        let resizes = notchState == .open && !Defaults[.enableMinimalisticUI]
-        let target = resizes ? calculateDynamicNotchSize() : notchSize
+        lyricsLayoutWindowSettle?.cancel()
+        lyricsLayoutWindowSettle = nil
+
+        guard notchState == .open, !Defaults[.enableMinimalisticUI] else {
+            lyricsLayout = layout
+            return
+        }
+
+        let target = calculateDynamicNotchSize()
+        let roomForBoth = CGSize(
+            width: max(notchSize.width, target.width),
+            height: max(notchSize.height, target.height)
+        )
+        AppDelegate.shared?.ensureWindowSize(
+            addShadowPadding(to: roomForBoth, isMinimalistic: false),
+            animated: false,
+            force: false
+        )
+
         withAnimation(LyricsLayoutMotion.resize) {
             lyricsLayout = layout
-            if resizes, notchSize != target {
+            if notchSize != target {
                 notchSize = target
             }
         }
-        if resizes {
+
+        guard roomForBoth != target else { return }
+        let settle = DispatchWorkItem { [weak self] in
+            guard let self else { return }
+            self.lyricsLayoutWindowSettle = nil
+            // Anything that resized the notch since sized the window itself.
+            guard self.notchState == .open,
+                  self.lyricsLayout == layout,
+                  self.notchSize == target
+            else { return }
             AppDelegate.shared?.ensureWindowSize(
                 addShadowPadding(to: target, isMinimalistic: false),
                 animated: true,
                 force: false
             )
         }
+        lyricsLayoutWindowSettle = settle
+        DispatchQueue.main.asyncAfter(deadline: .now() + LyricsLayoutMotion.resizeDuration, execute: settle)
     }
 
     private func updateSideLyricsNotchSizeIfNeeded() {
