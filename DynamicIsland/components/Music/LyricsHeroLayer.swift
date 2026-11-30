@@ -13,16 +13,17 @@ import SwiftUI
 
 // MARK: - Slots
 
-/// Parts of the player that stay the same views whichever lyrics layout is
-/// showing. A layout only marks out where each goes (`lyricsHeroSlot`); the
-/// home view draws the part itself into the current layout's slot, in one
-/// layer above both (`LyricsHeroLayer`).
+/// Parts of the large lyrics row's player drawn in a layer above the row
+/// (`LyricsHeroLayer`) rather than in place. The player only marks out where
+/// each goes (`lyricsHeroSlot`).
 ///
-/// Being the same view is what lets a layout change be a real morph: the
-/// artwork resizes with its corners intact, the track info's type grows or
-/// shrinks and keeps scrolling, and the progress bar is visibly one bar --
-/// rather than one view handing over to another in a single frame, which is
-/// all matching two separate views can do.
+/// Drawn above the row so the track info can run back under the artwork --
+/// a scrolling line slides in behind the artwork and disappears into its
+/// glow, as in Apple Music -- and so the artwork's glow can spread past the
+/// player's column without sizing it.
+///
+/// Only the large layout uses this. The classic layout and the home view
+/// without lyrics draw the standard player (`MusicPlayerView`) in place.
 enum LyricsHeroSlot: Hashable {
     case artwork
     case trackInfo
@@ -44,31 +45,11 @@ extension View {
     }
 }
 
-/// Heights the two layouts give the track info, so a slot is as tall as what
+/// Sizes the large layout's slots are given, so a slot is as tall as what
 /// is drawn into it.
 enum LyricsHeroMetrics {
-    /// The standard player: title and artist at the headline size, no gap.
-    static let classicTrackInfoHeight: CGFloat = 33
-    /// The classic lyrics layout opens the title and artist a little.
-    static let classicLyricsLineSpacing: CGFloat = 4
-    static let classicLyricsTrackInfoHeight: CGFloat = classicTrackInfoHeight + classicLyricsLineSpacing
-    /// Between the standard player's artwork and its text column.
-    static let classicArtworkSpacing: CGFloat = 12
-    /// The fade at the standard player's text's own leading edge, there
-    /// while a line is scrolled off its start.
-    static let classicTextFade: CGFloat = 12
-    /// The standard player's title size, which the calendar's heading
-    /// beside it matches.
-    static let classicTitleFontSize: CGFloat = 13
-    /// Where the standard player's title starts below the top of its row,
-    /// which the calendar's heading beside it matches.
-    static let classicTitleTopInset: CGFloat = 10
-    /// Large: a 17pt title over a 13pt subtitle, 2pt apart.
+    /// A 17pt title over a 13pt subtitle, 2pt apart.
     static let largeTrackInfoHeight: CGFloat = 39
-    /// Space above the standard player's bar.
-    static let classicProgressTopInset: CGFloat = 4
-    /// The classic lyrics layout's bar sits close under its lyric line.
-    static let classicLyricsProgressTopInset: CGFloat = 0
 }
 
 private struct LyricsProgressEngagedKey: EnvironmentKey {
@@ -94,101 +75,60 @@ extension View {
 
 // MARK: - Layer
 
-/// Draws the shared parts into the slots the current layout marks out.
-/// Positioned within the home view, so the slot rectangles are in its space.
+/// Draws the large lyrics row's artwork, track info and progress bar into
+/// the slots its player marks out. Positioned within the row, so the slot
+/// rectangles are in its space.
 struct LyricsHeroLayer: View {
     @EnvironmentObject private var vm: DynamicIslandViewModel
     @ObservedObject private var musicManager = MusicManager.shared
-    @Default(.playerColorTinting) private var playerColorTinting
     @Default(.lightingEffect) private var lightingEffect
-    @Default(.enableLyrics) private var enableLyrics
 
     let rects: [LyricsHeroSlot: CGRect]
-    /// Which layout's look the parts take: the large row's, or the standard
-    /// player's (the classic layout, and the home view without lyrics).
-    let style: LyricsLayoutStyle
-    /// True while a layout change is running.
-    let isMorphing: Bool
     let albumArtNamespace: Namespace.ID
     @Binding var isProgressEngaged: Bool
 
-    /// Where each part was last given a slot.
-    @State private var lastRects: [LyricsHeroSlot: CGRect] = [:]
-
-    private var isLarge: Bool { style == .large }
-    /// The standard player in the classic lyrics layout, as opposed to the
-    /// home view without lyrics, which keeps its original spacing.
-    private var isClassicLyrics: Bool {
-        !isLarge && enableLyrics && vm.lyricsLayout == .classic
-    }
-
-    /// The slots to draw into. While a layout change runs, a part keeps its
-    /// last slot until the incoming layout reports its new one: a slot that
-    /// went missing for an update -- between the outgoing layout giving its
-    /// slots up and the incoming one laying its out -- used to remove the
-    /// part and add it back, so it appeared at its new place with no morph.
-    private var slots: [LyricsHeroSlot: CGRect] {
-        isMorphing ? lastRects.merging(rects) { _, current in current } : rects
-    }
-
     var body: some View {
-        let slots = self.slots
         ZStack(alignment: .topLeading) {
-            // The track info goes under the artwork, which it scrolls behind
-            // in the large layout.
-            if let rect = slots[.trackInfo] {
+            // The track info goes under the artwork, which it scrolls behind.
+            if let rect = rects[.trackInfo] {
                 trackInfo(in: rect)
             }
-            if let rect = slots[.progress] {
+            if let rect = rects[.progress] {
                 progress(in: rect)
             }
-            if let rect = slots[.artwork] {
+            if let rect = rects[.artwork] {
                 artwork(in: rect)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        // A layout change moves every part from its old slot to its new one,
-        // and eases its look across, on the morph spring. A slot that settles
-        // an update or two late -- a layout measuring itself -- is still
-        // carried there on the spring rather than jumped to.
-        .animation(LyricsLayoutMotion.morph, value: style)
-        .animation(isMorphing ? LyricsLayoutMotion.morph : nil, value: slots)
-        .onChange(of: rects) { _, current in
-            lastRects.merge(current) { _, new in new }
-        }
-        .onAppear {
-            lastRects = rects
-        }
     }
 
     // MARK: Artwork
 
     private func artwork(in rect: CGRect) -> some View {
-        // No card flip in either layout: the flip angle accumulates, and
-        // turning the flip back on for the classic layout swung the artwork
-        // round to it in the middle of the morph.
+        // The source app is named beside the artwork, so no icon on it; the
+        // glow is `ArtworkGlow` below; the artwork simply swaps to the new
+        // one on a track change, as Apple Music's does, rather than flipping.
         AlbumArtView(
             vm: vm,
             albumArtNamespace: albumArtNamespace,
-            showsAppIcon: !isLarge,
+            showsAppIcon: false,
             showsLightingEffect: false,
             flipsOnTrackChange: false
         )
-        // Behind the progress bar's times only in the large layout, where
-        // they run across the header beside it. On the artwork alone:
-        // blurring with the glow would draw the glow into a layer of its
-        // own, away from the black it blends with.
-        .progressEngagedBlur(isProgressEngaged, active: isLarge)
+        // Behind the progress bar's times, which run across the header
+        // beside it. On the artwork alone: blurring with the glow would draw
+        // the glow into a layer of its own, away from the black it blends
+        // with.
+        .progressEngagedBlur(isProgressEngaged)
         .frame(width: rect.width, height: rect.height)
-        // The glow is part of the artwork: sized from the same frame, so a
-        // layout change carries it with the artwork -- its place, size and
-        // blur in exactly the artwork's proportion -- instead of one layout's
-        // glow being replaced by another's. A background, so its blur margin
-        // never sizes the artwork: in a stack beside it, the margin made the
-        // stack -- and with it the artwork -- far larger than the slot.
+        // The glow is sized from the artwork's frame. A background, so its
+        // blur margin never sizes the artwork: in a stack beside it, the
+        // margin made the stack -- and with it the artwork -- far larger
+        // than the slot.
         .background {
             if lightingEffect {
-                ArtworkGlow(size: rect.size, blurScale: isLarge ? 1 : ArtworkGlow.classicBlurScale)
+                ArtworkGlow(size: rect.size)
                     .id(ObjectIdentifier(musicManager.albumArt))
                     .transition(.opacity)
             }
@@ -200,12 +140,11 @@ struct LyricsHeroLayer: View {
 
     // MARK: Track info
 
-    /// In the large layout the track info runs back under the artwork, so a
-    /// scrolling line slides behind it; how far is the gap from the artwork's
-    /// leading edge to where the text rests. The standard player's text
-    /// fades at its own edge instead.
+    /// The track info runs back under the artwork, so a scrolling line slides
+    /// behind it; how far is the gap from the artwork's leading edge to where
+    /// the text rests.
     private func underlap(for rect: CGRect) -> CGFloat {
-        guard isLarge, let artwork = rects[.artwork] else { return 0 }
+        guard let artwork = rects[.artwork] else { return 0 }
         return max(0, rect.minX - artwork.minX)
     }
 
@@ -215,32 +154,28 @@ struct LyricsHeroLayer: View {
         return CompactTrackMarquee(
             title: .init(
                 text: musicManager.songTitle,
-                fontSize: isLarge ? 17 : LyricsHeroMetrics.classicTitleFontSize,
-                weight: isLarge ? .bold : .semibold,
+                fontSize: 17,
+                weight: .bold,
                 color: .white,
                 badge: musicManager.isCurrentTrackExplicit
                     ? AnyView(MusicExplicitBadge(fontSize: 9, height: 14))
                     : nil
             ),
             subtitle: .init(
-                text: isLarge ? artistAndAlbum : musicManager.artistName,
+                text: artistAndAlbum,
                 fontSize: 13,
-                weight: isLarge ? .regular : .medium,
-                color: isLarge ? .white.opacity(0.85) : classicArtistColor
+                weight: .regular,
+                color: .white.opacity(0.85)
             ),
             rowWidth: rowWidth,
             leadingInset: underlap,
-            lineSpacing: isLarge ? 2 : (isClassicLyrics ? LyricsHeroMetrics.classicLyricsLineSpacing : 0),
-            leadingFade: isLarge ? CompactTrackMarquee.defaultLeadingFade : LyricsHeroMetrics.classicTextFade
+            lineSpacing: 2,
+            leadingFade: CompactTrackMarquee.defaultLeadingFade
         )
         .frame(width: rowWidth, height: rect.height, alignment: .topLeading)
-        // Behind the progress bar's times, in both layouts.
+        // Behind the progress bar's times.
         .progressEngagedBlur(isProgressEngaged)
         .position(x: rect.minX - underlap + rowWidth / 2, y: rect.midY)
-    }
-
-    private var classicArtistColor: Color {
-        musicManager.albumTint(tinting: playerColorTinting)
     }
 
     /// Artist and album on one line, as Apple Music writes them.
@@ -253,7 +188,6 @@ struct LyricsHeroLayer: View {
 
     // MARK: Progress
 
-    /// One bar in both layouts, moved and resized from one slot to the other.
     private func progress(in rect: CGRect) -> some View {
         CompactProgressBar(isEngaged: $isProgressEngaged)
             .frame(width: rect.width, height: rect.height)
@@ -263,10 +197,10 @@ struct LyricsHeroLayer: View {
 
 // MARK: - Artwork glow
 
-/// The artwork's own light behind it: a blurred copy of the art. Everything
-/// about it -- its frame, its blur, the margin the blur spreads into -- is a
-/// fixed proportion of the artwork's size, so it grows and shrinks with the
-/// artwork exactly.
+/// The large layout's light behind the artwork: a blurred copy of the art.
+/// Everything about it -- its frame, its blur, the margin the blur spreads
+/// into -- is a fixed proportion of the artwork's size. The standard player
+/// keeps its own glow (`AlbumArtView`'s lighting effect).
 ///
 /// The copy's lightness is evened out (`artworkGlowTone`, ArtworkGlow.metal)
 /// so every cover glows about as strongly, then screened over the notch.
@@ -277,13 +211,9 @@ struct LyricsHeroLayer: View {
 struct ArtworkGlow: View {
     @ObservedObject private var musicManager = MusicManager.shared
     let size: CGSize
-    /// Scales the blur, and with it how far the glow spreads.
-    var blurScale: CGFloat = 1
 
     /// Blur, as a fraction of the artwork's width (12pt on a 68pt artwork).
     private static let blurRatio: CGFloat = 12.0 / 68.0
-    /// The standard player's larger artwork keeps its glow closer.
-    static let classicBlurScale: CGFloat = 0.55
     /// Corner radius, as a fraction of the artwork's width.
     private static let cornerRatio: CGFloat = 10.0 / 68.0
     /// How bright, in relative luminance, every colour's glow should look.
@@ -294,7 +224,7 @@ struct ArtworkGlow: View {
     private static let maxGain: Float = 4
 
     var body: some View {
-        let blur = size.width * Self.blurRatio * blurScale
+        let blur = size.width * Self.blurRatio
         Image(nsImage: musicManager.albumArt)
             .resizable()
             .aspectRatio(contentMode: .fill)
