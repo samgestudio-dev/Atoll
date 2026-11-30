@@ -58,6 +58,12 @@ final class LyricsMotionTests: XCTestCase {
         XCTAssertEqual(Defaults.Keys.lyricsLayout.defaultValue, .classic)
     }
 
+    func testLyricsLayoutIsNotOfferedInTheSlotPicker() {
+        // The slots are shared with the lock screen panel and the
+        // minimalistic player, which have no lyrics layout.
+        XCTAssertFalse(MusicControlButton.pickerOptions.contains(.lyricsLayout))
+    }
+
     func testClassicLayoutSizesTheNotchAsBefore() {
         withLyricsSettings(layout: .classic, calendarBesidePlayer: true) {
             let base = CGSize(width: 640, height: 200)

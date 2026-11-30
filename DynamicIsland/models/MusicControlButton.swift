@@ -32,7 +32,10 @@ enum MusicControlButton: String, CaseIterable, Identifiable, Codable, Defaults.S
     case airPlay
     case lyrics
     /// Switches the home view between the large lyrics row and the classic
-    /// lyrics panel.
+    /// layout. Not offered in the slot picker (`pickerOptions`): the slots
+    /// are shared with the lock screen panel and the minimalistic player,
+    /// which have no lyrics layout. Kept so a stored value still decodes; the
+    /// lock screen and the minimalistic player draw it as an empty slot.
     case lyricsLayout
     case likeTrack
     case seekBackward
@@ -66,7 +69,6 @@ enum MusicControlButton: String, CaseIterable, Identifiable, Codable, Defaults.S
         .shuffle,
         .repeatMode,
         .lyrics,
-        .lyricsLayout,
         .likeTrack,
         .mediaOutput,
         .airPlay
