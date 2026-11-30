@@ -56,6 +56,37 @@ final class LyricsMotionTests: XCTestCase {
         )
     }
 
+    // MARK: Held words
+
+    func testLetterStaggerIsFourTenthsOfALettersShare() {
+        XCTAssertEqual(AppleMusicWordMotion.letterStagger(duration: 1.2, letters: 4), 0.12, accuracy: 0.0001)
+    }
+
+    func testLetterStaggerStopsAtFourTenthsOfASecond() {
+        XCTAssertEqual(AppleMusicWordMotion.letterStagger(duration: 9, letters: 2), 0.4, accuracy: 0.0001)
+        XCTAssertEqual(AppleMusicWordMotion.letterStagger(duration: 1, letters: 0), 0)
+    }
+
+    func testLettersSwellInTurnAndSettle() {
+        // 4 letters over 1.2 s: each starts 0.12 s after the last and stays
+        // up for 0.6 s.
+        let swollen = { (letter: Int, at: TimeInterval) in
+            AppleMusicWordMotion.isLetterSwollen(letter, of: 4, duration: 1.2, elapsed: at)
+        }
+        XCTAssertFalse(swollen(0, -0.01))
+        XCTAssertTrue(swollen(0, 0))
+        XCTAssertFalse(swollen(1, 0.1))
+        XCTAssertTrue(swollen(1, 0.13))
+        XCTAssertTrue(swollen(0, 0.59))
+        XCTAssertFalse(swollen(0, 0.61))
+        XCTAssertTrue(swollen(3, 0.9))
+        XCTAssertFalse(swollen(3, 0.97))
+    }
+
+    func testZeroLengthWordNeverSwells() {
+        XCTAssertFalse(AppleMusicWordMotion.isLetterSwollen(0, of: 3, duration: 0, elapsed: 0))
+    }
+
     // MARK: Clock
 
     func testSmallStepBackIsHeld() {
