@@ -186,7 +186,7 @@ enum AppleMusicLyricMotion {
 
     /// Blur on a line `distance` lines from the current one, as a fraction
     /// of the font size per line, up to `maximumBlurLines` lines away.
-    static let blurPerLineEm: CGFloat = 0.05
+    static let blurPerLineEm: CGFloat = 0.03
     static let maximumBlurLines = 4
 
     static func blurRadius(forDistance distance: Int, fontSize: CGFloat) -> CGFloat {
