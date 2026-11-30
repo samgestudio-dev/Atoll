@@ -347,6 +347,13 @@ private struct FlowingLyricsList: View {
     @State private var scrollReturnTask: Task<Void, Never>?
     @State private var scrollMonitor: Any?
     @State private var clock = LyricClock()
+    /// The line the layered rows are placed around. It follows the current
+    /// line only once the column has finished moving to it: a view added
+    /// while the column slides appears where it ends up instead of sliding
+    /// with the rest, so rows change between layers and plain text only
+    /// when nothing is moving. Nil follows the current line directly.
+    @State private var layerFocus: Int?
+    @State private var layerFocusTask: Task<Void, Never>?
 
     /// While the reader scrolls through the lyrics every line is sharp. Not
     /// while the pointer is merely over them, as in Music.app: the notch is
@@ -387,12 +394,29 @@ private struct FlowingLyricsList: View {
         }
         .onAppear {
             rebuildRows()
+            layerFocus = focusPosition(for: musicManager.currentLyricIndex)
         }
         .onChange(of: musicManager.syncedLyrics) { _, _ in
             rowHeights = [:]
             browseTop = nil
             clock.reset()
+            layerFocusTask?.cancel()
             rebuildRows()
+            layerFocus = focusPosition(for: musicManager.currentLyricIndex)
+        }
+        .onChange(of: musicManager.currentLyricIndex) { _, _ in
+            // Hold the layered rows where they were until the column has
+            // settled on the new line, then move them across unanimated.
+            layerFocusTask?.cancel()
+            layerFocusTask = Task { @MainActor in
+                try? await Task.sleep(for: .seconds(1.2))
+                guard !Task.isCancelled else { return }
+                var still = Transaction()
+                still.disablesAnimations = true
+                withTransaction(still) {
+                    layerFocus = focusPosition(for: musicManager.currentLyricIndex)
+                }
+            }
         }
         .onChange(of: musicManager.songDuration) { _, _ in
             rebuildRows()
@@ -419,6 +443,8 @@ private struct FlowingLyricsList: View {
         let current = musicManager.currentLyricIndex
 
         let tops = rowTops()
+        let layerAnchor = layerFocus ?? focus
+        let lineChange = lineChangeSpring
 
         return VStack(alignment: .leading, spacing: style.lineSpacing) {
             ForEach(Array(rows.enumerated()), id: \.element.id) { position, row in
@@ -427,17 +453,20 @@ private struct FlowingLyricsList: View {
                 let isHovered = hoveredRow == row.index && !isCurrent && canSeek(to: row)
                 let isDrawn = isDrawn(row, at: position, distance: distance, tops: tops, shift: shift)
                 let blur = isReading || isHovered ? 0 : AppleMusicLyricMotion.blurRadius(forDistance: distance, fontSize: style.fontSize)
-                // The line being sung, and the one just left while it fades
-                // and settles, are drawn in layers (`LyricLayerLine`).
-                let isLayered = distance == 0 || distance == -1
+                // The line being sung, the next to come up and the one just
+                // left while it fades and settles are drawn in layers
+                // (`LyricLayerLine`).
+                let isLayered = distance == 0 || abs(position - layerAnchor) <= 1
 
                 Group {
                     if isDrawn {
                         rowContent(row, isCurrent: isCurrent, isHovered: isHovered, distance: distance, isLayered: isLayered, blur: blur)
+                            .transition(.identity)
                     } else {
                         // Out of sight: only its room is kept, at the height
                         // it last had, so the lines around it stay put.
                         Color.clear.frame(height: height(of: row))
+                            .transition(.identity)
                     }
                 }
                     .background { highlight(isHovered: isHovered) }
@@ -482,11 +511,7 @@ private struct FlowingLyricsList: View {
                     }
                     .opacity(opacity(forDistance: distance))
                     .subpixelOffset(y: shift)
-                    .animation(
-                        .spring(response: 0.62, dampingFraction: 0.84)
-                            .delay(delay(forDistance: distance)),
-                        value: focus
-                    )
+                    .animation(lineChange.delay(delay(forDistance: distance)), value: focus)
             }
         }
         // Merged, not replaced: rows out of sight report nothing, and keep the
@@ -526,6 +551,7 @@ private struct FlowingLyricsList: View {
                 // Laid out by SwiftUI, unseen; drawn in layers over the top.
                 layout
                     .hidden()
+                    .transition(.identity)
                     .overlayPreferenceValue(LyricPieceAnchors.self) { anchors in
                         GeometryReader { proxy in
                             LyricLayerLine(
@@ -546,10 +572,12 @@ private struct FlowingLyricsList: View {
                         }
                     }
             } else {
-                layout.animation(
-                    isHovered ? AppleMusicLyricMotion.highlightSpringIn : AppleMusicLyricMotion.highlightSpringOut,
-                    value: isHovered
-                )
+                layout
+                    .animation(
+                        isHovered ? AppleMusicLyricMotion.highlightSpringIn : AppleMusicLyricMotion.highlightSpringOut,
+                        value: isHovered
+                    )
+                    .transition(.identity)
             }
         case .instrumental:
             // Paced by the display: a 60 fps sweep judders on a 120 Hz screen.
@@ -709,6 +737,18 @@ private struct FlowingLyricsList: View {
         let top = tops[position] + shift
         let bottom = tops[position + 1] - style.lineSpacing + shift
         return bottom >= -margin && top <= viewportHeight + margin
+    }
+
+    /// The spring the column moves to a new line on: Music's, chosen by the
+    /// gap the singer leaves before it when the words are timed, its fixed
+    /// line-change spring otherwise.
+    private var lineChangeSpring: Animation {
+        let lines = musicManager.syncedLyrics
+        let index = musicManager.currentLyricIndex
+        guard index > 0, lines.indices.contains(index), let end = lines[index - 1].words?.last?.end else {
+            return AppleMusicLyricMotion.lineChange
+        }
+        return AppleMusicLyricMotion.lineChange(gap: lines[index].timestamp - end)
     }
 
     /// Rows below the current one follow it in turn; rows above leave at once.

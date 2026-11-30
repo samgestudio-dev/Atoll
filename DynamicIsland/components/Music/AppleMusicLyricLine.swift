@@ -128,26 +128,39 @@ enum LyricSyllables {
 
 // MARK: - Look
 
-/// The numbers behind Apple Music's lyric motion, measured from a screen
-/// recording of the Mac app at its lyric size and scaled with the font.
+/// The sizes behind Apple Music's lyric motion, from Music.app's own
+/// `LyricsSpecs` (`LyricsX.framework`, `LyricsSpecs.init(configure:)`).
+/// Music sets its lyrics at 28 pt in a panel the width of the notch's (24,
+/// 28, 38 or 50 pt by width), and its specs are points at that size; here
+/// they are scaled with the font.
 enum AppleMusicLyricMetrics {
-    /// Width of the soft edge between sung and unsung, in ems. Roughly a
-    /// letter and a half: a gradient, not a line.
-    static let featherEm: CGFloat = 0.9
-    /// How far a word rises as it is sung, in ems.
-    static let liftEm: CGFloat = 0.06
-    /// A syllable held at least this long is drawn letter by letter, each
-    /// letter swelling and glowing in turn.
+    /// The size Music's specs are given at.
+    static let musicFontSize: CGFloat = 28
+    /// `lineProgressionGradientFeather`, 30 pt: the soft edge between sung
+    /// and unsung.
+    static let featherEm: CGFloat = 30 / musicFontSize
+    /// `syllableLift`, 2 pt: how far a word rises as it is sung.
+    static let liftEm: CGFloat = 2 / musicFontSize
+    /// Music emphasises a word held longer than a second, and fewer than
+    /// eight letters long, drawing it letter by letter, each letter swelling
+    /// and glowing in turn.
     static let emphasisMinimumDuration: TimeInterval = 1.0
-    /// Longer pieces are not emphasised: the wave reads as noise across a
-    /// long word.
     static let emphasisMaximumLetters = 7
-    /// Extra size and rise a letter reaches at the top of its swell.
-    static let emphasisScale: CGFloat = 0.12
+    /// `emphasizingScaleRange` 1...1.14: the extra size a letter reaches at
+    /// the top of its swell, for a word held two seconds or more.
+    static let emphasisScale: CGFloat = 0.14
+    /// How far a swelling letter also rises, in ems.
     static let emphasisLiftEm: CGFloat = 0.06
-    /// Glow around an emphasised syllable, as a fraction of the font size.
-    static let glowRadiusEm: CGFloat = 0.35
-    static let glowOpacity: Double = 0.8
+    /// `glowRadius` 5 pt and `glowRange` 0...0.4: the glow (a shadow) round
+    /// a swelling letter, at its strongest.
+    static let glowRadiusEm: CGFloat = 5 / musicFontSize
+    static let glowOpacity: Double = 0.4
+
+    /// How strongly a held word is emphasised, 0...1: Music's factor,
+    /// min(length, 2 s) - 1, set when the lyrics are read.
+    static func emphasisIntensity(duration: TimeInterval) -> CGFloat {
+        CGFloat(max(0, min(duration, 2) - 1))
+    }
 }
 
 // MARK: - Word motion
@@ -303,6 +316,23 @@ enum AppleMusicLyricMotion {
     /// one on the way in and a heavier, fully damped one on the way out.
     static let highlightSpringIn = Animation.interpolatingSpring(mass: 1, stiffness: 322, damping: 24)
     static let highlightSpringOut = Animation.interpolatingSpring(mass: 2, stiffness: 300, damping: 50)
+
+    /// Music's spring for moving the column to the next line (`LyricsSpecs`:
+    /// mass 1, stiffness 100, damping 18).
+    static let lineChange = Animation.interpolatingSpring(mass: 1, stiffness: 100, damping: 18)
+
+    /// With timed words, Music picks the spring by the gap before the next
+    /// line: quicker and firmer after a short gap, slower and looser (down
+    /// to 0.78 of critical damping) after one of 0.75 s or more.
+    static func lineChangeParameters(gap: TimeInterval) -> (response: TimeInterval, dampingFraction: Double) {
+        let reach = gap < 0.2 ? 0 : (min(gap, 0.75) - 0.2) / 0.55
+        return (0.48 + 0.27 * reach, 0.78 + 0.12 * (1 - reach))
+    }
+
+    static func lineChange(gap: TimeInterval) -> Animation {
+        let spring = lineChangeParameters(gap: gap)
+        return .spring(response: spring.response, dampingFraction: spring.dampingFraction)
+    }
 
     /// Blur on a line `distance` lines from the current one, as a fraction
     /// of the font size per line, up to `maximumBlurLines` lines away.

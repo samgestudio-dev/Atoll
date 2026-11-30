@@ -150,6 +150,25 @@ final class LyricsMotionTests: XCTestCase {
         XCTAssertEqual(SpringStep(mass: spring.mass, stiffness: spring.stiffness, damping: spring.damping).zeta, 1, accuracy: 0.0001)
     }
 
+    // MARK: Music's numbers
+
+    func testEmphasisGrowsWithHoldUpToTwoSeconds() {
+        XCTAssertEqual(AppleMusicLyricMetrics.emphasisIntensity(duration: 0.8), 0)
+        XCTAssertEqual(AppleMusicLyricMetrics.emphasisIntensity(duration: 1.5), 0.5, accuracy: 0.0001)
+        XCTAssertEqual(AppleMusicLyricMetrics.emphasisIntensity(duration: 4), 1)
+    }
+
+    func testLineChangeSpringFollowsTheGap() {
+        let tight = AppleMusicLyricMotion.lineChangeParameters(gap: 0.1)
+        XCTAssertEqual(tight.response, 0.48, accuracy: 0.0001)
+        XCTAssertEqual(tight.dampingFraction, 0.9, accuracy: 0.0001)
+        let loose = AppleMusicLyricMotion.lineChangeParameters(gap: 2)
+        XCTAssertEqual(loose.response, 0.75, accuracy: 0.0001)
+        XCTAssertEqual(loose.dampingFraction, 0.78, accuracy: 0.0001)
+        let middle = AppleMusicLyricMotion.lineChangeParameters(gap: 0.475)
+        XCTAssertEqual(middle.response, 0.615, accuracy: 0.0001)
+    }
+
     // MARK: Clock
 
     func testSmallStepBackIsHeld() {

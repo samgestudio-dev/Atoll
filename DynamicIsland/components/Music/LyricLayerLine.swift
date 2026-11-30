@@ -107,8 +107,8 @@ enum LyricLayerTiming {
 
 // MARK: - Layers
 
-/// One piece of the line: its glyphs in the unsung colour, the same glyphs
-/// in the sung colour under the sweep, and the glow around those.
+/// One piece of the line: its glyphs in the unsung colour, and the same
+/// glyphs in the sung colour under the sweep.
 private final class PieceLayer {
     let syllable: LyricSyllable
     let index: Int
@@ -117,22 +117,22 @@ private final class PieceLayer {
     let container = CALayer()
     /// Glyphs in the unsung (or idle) colour.
     let base = CALayer()
-    /// Carries the glow, a shadow cast by what the sweep has uncovered.
-    let glow = CALayer()
+    /// Holds the sung glyphs; fades them out when the line is left.
+    let fade = CALayer()
     /// Glyphs in the sung colour, masked by the sweep.
     let sung = CALayer()
     /// The sweep: a solid fill and a feathered edge.
     let sweep = CALayer()
     let sweepFill = CALayer()
     let sweepEdge = CAGradientLayer()
-    /// Each letter of a held piece, once in each colour, swelling together.
+    /// Each letter of a held piece: the unsung glyph, and the sung one in a
+    /// layer of its own that swells with it and carries its glow.
     var letterPairs: [(base: CALayer, sung: CALayer)] = []
     var colorLayers: [(base: CALayer, sung: CALayer)] = []
 
     var width: CGFloat = 0
     var progress: Double = -1
     var isLifted = false
-    var isGlowing = false
     var swollen: [Bool] = []
 
     init(syllable: LyricSyllable, index: Int, isEmphasized: Bool) {
@@ -156,6 +156,10 @@ private final class StillLayerDelegate: NSObject, CALayerDelegate {
 
 final class LyricLayerLineView: NSView {
     private let root = CALayer()
+    /// Where the pieces go, in SwiftUI's top-left coordinates. AppKit
+    /// resets the flip of a view's own layer, so the flip is set on this
+    /// one, inside it.
+    private let content = CALayer()
     private var pieces: [PieceLayer] = []
     private var shape: LyricLayerShape?
     private var line: LyricLayerLine?
@@ -166,9 +170,12 @@ final class LyricLayerLineView: NSView {
 
     init() {
         super.init(frame: .zero)
-        root.isGeometryFlipped = true
         root.masksToBounds = false
         root.delegate = StillLayerDelegate.shared
+        content.isGeometryFlipped = true
+        content.masksToBounds = false
+        content.delegate = StillLayerDelegate.shared
+        root.addSublayer(content)
         layer = root
         wantsLayer = true
         layerUsesCoreImageFilters = true
@@ -179,6 +186,14 @@ final class LyricLayerLineView: NSView {
 
     /// Clicks and hover belong to the row around the line.
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+    override func layout() {
+        super.layout()
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        content.frame = bounds
+        CATransaction.commit()
+    }
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
@@ -244,13 +259,14 @@ final class LyricLayerLineView: NSView {
 
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        root.sublayers?.forEach { $0.removeFromSuperlayer() }
+        content.frame = bounds
+        content.sublayers?.forEach { $0.removeFromSuperlayer() }
         pieces = []
         for (index, syllable) in line.syllables.enumerated() {
             let piece = PieceLayer(syllable: syllable, index: index, isEmphasized: line.emphasized.contains(index))
             build(piece, line: line)
             if piece.width > 0 {
-                root.addSublayer(piece.container)
+                content.addSublayer(piece.container)
                 pieces.append(piece)
             }
         }
@@ -268,26 +284,19 @@ final class LyricLayerLineView: NSView {
         guard rects.count == keys.count, let first = rects.first else { return }
         let bounds = rects.dropFirst().reduce(first.rect) { $0.union($1.rect) }
 
-        for layer in [piece.container, piece.base, piece.glow, piece.sung, piece.sweep, piece.sweepFill, piece.sweepEdge] as [CALayer] {
+        for layer in [piece.container, piece.base, piece.fade, piece.sung, piece.sweep, piece.sweepFill, piece.sweepEdge] as [CALayer] {
             layer.delegate = StillLayerDelegate.shared
             layer.masksToBounds = false
             layer.contentsScale = scale
         }
         piece.container.frame = bounds
         piece.width = bounds.width
-        for layer in [piece.base, piece.glow, piece.sung] {
+        for layer in [piece.base, piece.fade, piece.sung] {
             layer.frame = CGRect(origin: .zero, size: bounds.size)
         }
         piece.container.addSublayer(piece.base)
-        piece.container.addSublayer(piece.glow)
-        piece.glow.addSublayer(piece.sung)
-
-        // The glow: a shadow of what the sweep has uncovered, faded in and
-        // out by its opacity, as Music animates `shadowOpacity`.
-        piece.glow.shadowColor = NSColor(line.sung).cgColor
-        piece.glow.shadowRadius = line.fontSize * AppleMusicLyricMetrics.glowRadiusEm
-        piece.glow.shadowOffset = .zero
-        piece.glow.shadowOpacity = 0
+        piece.container.addSublayer(piece.fade)
+        piece.fade.addSublayer(piece.sung)
 
         // The sweep: `LineProgressGradientLayer`'s fill and feathered edge.
         piece.sweep.frame = CGRect(x: 0, y: -bounds.height, width: bounds.width, height: bounds.height * 3)
@@ -304,18 +313,34 @@ final class LyricLayerLineView: NSView {
         for (rect, text) in rects {
             let frame = rect.offsetBy(dx: -bounds.minX, dy: -bounds.minY)
             guard let glyphs = LyricGlyphImages.image(for: text, fontSize: line.fontSize, weight: line.weight, scale: scale) else { continue }
-            let pair = (base: colored(glyphs, color: unsung, frame: frame), sung: colored(glyphs, color: sung, frame: frame))
-            piece.base.addSublayer(pair.base)
-            piece.sung.addSublayer(pair.sung)
-            piece.colorLayers.append(pair)
-            if piece.isEmphasized {
-                // A letter swells from its foot, as in the SwiftUI form.
-                for layer in [pair.base, pair.sung] {
-                    layer.anchorPoint = CGPoint(x: 0.5, y: 1)
-                    layer.position = CGPoint(x: frame.midX, y: frame.maxY)
-                }
-                piece.letterPairs.append(pair)
+            let base = colored(glyphs, color: unsung, frame: frame)
+            let sungGlyphs = colored(glyphs, color: sung, frame: frame)
+            piece.base.addSublayer(base)
+            piece.colorLayers.append((base: base, sung: sungGlyphs))
+            guard piece.isEmphasized else {
+                piece.sung.addSublayer(sungGlyphs)
+                continue
             }
+            // A letter of a held piece swells from its foot, and glows as it
+            // does: the sung glyph sits in a layer of its own that carries
+            // the shadow (a shadow on the glyph layer itself would be cut
+            // away by its own glyph mask).
+            let glow = CALayer()
+            glow.delegate = StillLayerDelegate.shared
+            glow.frame = frame
+            glow.masksToBounds = false
+            glow.shadowColor = sung
+            glow.shadowRadius = line.fontSize * AppleMusicLyricMetrics.glowRadiusEm
+            glow.shadowOffset = .zero
+            glow.shadowOpacity = 0
+            sungGlyphs.frame = CGRect(origin: .zero, size: frame.size)
+            glow.addSublayer(sungGlyphs)
+            piece.sung.addSublayer(glow)
+            for layer in [base, glow] {
+                layer.anchorPoint = CGPoint(x: 0.5, y: 1)
+                layer.position = CGPoint(x: frame.midX, y: frame.maxY)
+            }
+            piece.letterPairs.append((base: base, sung: glow))
         }
         piece.swollen = Array(repeating: false, count: piece.letterPairs.count)
         setSweep(piece, progress: 0)
@@ -392,11 +417,6 @@ final class LyricLayerLineView: NSView {
                 setLift(piece, up: lifted, animated: animates)
             }
             guard piece.isEmphasized else { continue }
-            let glowing = elapsed >= 0 && elapsed < syllable.duration
-            if glowing != piece.isGlowing {
-                piece.isGlowing = glowing
-                setGlow(piece, on: glowing, animated: animates)
-            }
             for letter in piece.swollen.indices {
                 let swollen = LyricLayerTiming.isLetterSwollen(letter, of: piece.swollen.count, duration: syllable.duration, elapsed: elapsed)
                 if swollen != piece.swollen[letter] {
@@ -419,10 +439,6 @@ final class LyricLayerLineView: NSView {
             if piece.isLifted {
                 piece.isLifted = false
                 setLift(piece, up: false, animated: true)
-            }
-            if piece.isGlowing {
-                piece.isGlowing = false
-                setGlow(piece, on: false, animated: true)
             }
             for letter in piece.swollen.indices where piece.swollen[letter] {
                 piece.swollen[letter] = false
@@ -454,18 +470,16 @@ final class LyricLayerLineView: NSView {
         spring(piece.container, "transform.translation.y", to: lift, animated: animated, mass: 1, stiffness: 14, damping: 7)
     }
 
-    private func setGlow(_ piece: PieceLayer, on: Bool, animated: Bool) {
-        let target = on ? Float(AppleMusicLyricMetrics.glowOpacity) : 0
-        let spring = LyricLayerTiming.spring(period: on ? AppleMusicWordMotion.emphasisPeriod(duration: piece.syllable.duration) : 1.5)
-        self.spring(piece.glow, "shadowOpacity", to: target, animated: animated, mass: spring.mass, stiffness: spring.stiffness, damping: spring.damping)
-    }
-
+    /// A letter of a held piece swelling (and glowing) or settling, on the
+    /// piece's own spring. How far it goes follows how long the piece is
+    /// held: Music's emphasis factor, min(length, 2 s) - 1.
     private func setSwell(_ piece: PieceLayer, letter: Int, up: Bool, animated: Bool) {
         let fontSize = line?.fontSize ?? 14
+        let intensity = AppleMusicLyricMetrics.emphasisIntensity(duration: piece.syllable.duration)
         var transform = CATransform3DIdentity
         if up {
-            let scale = 1 + AppleMusicLyricMetrics.emphasisScale
-            transform = CATransform3DTranslate(transform, 0, -fontSize * AppleMusicLyricMetrics.emphasisLiftEm, 0)
+            let scale = 1 + AppleMusicLyricMetrics.emphasisScale * intensity
+            transform = CATransform3DTranslate(transform, 0, -fontSize * AppleMusicLyricMetrics.emphasisLiftEm * intensity, 0)
             transform = CATransform3DScale(transform, scale, scale, 1)
         }
         let spring = LyricLayerTiming.spring(period: AppleMusicWordMotion.emphasisPeriod(duration: piece.syllable.duration))
@@ -473,19 +487,21 @@ final class LyricLayerLineView: NSView {
         for layer in [pair.base, pair.sung] {
             self.spring(layer, "transform", to: NSValue(caTransform3D: transform), animated: animated, mass: spring.mass, stiffness: spring.stiffness, damping: spring.damping)
         }
+        let glow = up ? Float(AppleMusicLyricMetrics.glowOpacity * Double(intensity)) : 0
+        self.spring(pair.sung, "shadowOpacity", to: glow, animated: animated, mass: spring.mass, stiffness: spring.stiffness, damping: spring.damping)
     }
 
     private func setSungOpacity(_ opacity: Float, animated: Bool) {
         for piece in pieces {
             if animated {
                 let fade = CABasicAnimation(keyPath: "opacity")
-                fade.fromValue = piece.glow.presentation()?.opacity ?? piece.glow.opacity
+                fade.fromValue = piece.fade.presentation()?.opacity ?? piece.fade.opacity
                 fade.toValue = opacity
                 fade.duration = 0.5
                 fade.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
-                piece.glow.add(fade, forKey: "opacity")
+                piece.fade.add(fade, forKey: "opacity")
             }
-            piece.glow.opacity = opacity
+            piece.fade.opacity = opacity
         }
     }
 
