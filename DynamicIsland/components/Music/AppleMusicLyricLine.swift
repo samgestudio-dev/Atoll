@@ -349,6 +349,9 @@ struct AppleMusicLyricLine: View {
     /// it changes, so each view left out of a still line is time saved 30
     /// times a second.
     var isQuiet: Bool = false
+    /// Report where each piece (and each letter of a held one) is laid out,
+    /// as `LyricPieceAnchors`, for a line drawn in layers over this one.
+    var reportsPieces: Bool = false
 
     private var isCurrent: Bool { playback != nil }
 
@@ -369,10 +372,18 @@ struct AppleMusicLyricLine: View {
     /// exactly where its full form will when it comes up.
     private var quietBody: some View {
         let lines = LyricFlowLayout(lineSpacing: lineSpacing) {
-            ForEach(Array(groups.enumerated()), id: \.offset) { _, group in
+            ForEach(Array(indexedGroups.enumerated()), id: \.offset) { _, group in
                 HStack(alignment: .firstTextBaseline, spacing: 0) {
-                    ForEach(Array(group.enumerated()), id: \.offset) { _, syllable in
-                        LyricGlyphs(syllable: syllable, splitsLetters: emphasizes(syllable), fontSize: fontSize, weight: weight, color: idle)
+                    ForEach(group, id: \.index) { piece in
+                        LyricGlyphs(
+                            syllable: piece.syllable,
+                            index: piece.index,
+                            splitsLetters: emphasizes(piece.syllable),
+                            fontSize: fontSize,
+                            weight: weight,
+                            color: idle,
+                            reportsFrames: reportsPieces
+                        )
                     }
                 }
             }
@@ -430,7 +441,28 @@ struct AppleMusicLyricLine: View {
         return groups
     }
 
+    /// The same pieces as `groups`, each with its place in `syllables`.
+    private var indexedGroups: [[(index: Int, syllable: LyricSyllable)]] {
+        var groups: [[(index: Int, syllable: LyricSyllable)]] = []
+        var current: [(index: Int, syllable: LyricSyllable)] = []
+        for (index, syllable) in syllables.enumerated() {
+            current.append((index, syllable))
+            if syllable.breaksAfter {
+                groups.append(current)
+                current = []
+            }
+        }
+        if !current.isEmpty { groups.append(current) }
+        return groups
+    }
+
     private func emphasizes(_ syllable: LyricSyllable) -> Bool {
+        Self.emphasizes(syllable, hasWordTiming: hasWordTiming)
+    }
+
+    /// Whether a piece is held long enough, and short enough, to be drawn
+    /// letter by letter, each letter swelling and glowing in turn.
+    static func emphasizes(_ syllable: LyricSyllable, hasWordTiming: Bool) -> Bool {
         guard hasWordTiming, syllable.duration >= AppleMusicLyricMetrics.emphasisMinimumDuration else { return false }
         let letters = syllable.text.trimmingCharacters(in: .whitespaces).count
         return (1...AppleMusicLyricMetrics.emphasisMaximumLetters).contains(letters)
@@ -598,25 +630,53 @@ private struct LyricSyllableView: View {
 /// same.
 private struct LyricGlyphs: View {
     let syllable: LyricSyllable
+    let index: Int
     let splitsLetters: Bool
     let fontSize: CGFloat
     let weight: Font.Weight
     let color: Color
+    let reportsFrames: Bool
 
     var body: some View {
         if splitsLetters {
             HStack(alignment: .firstTextBaseline, spacing: 0) {
-                ForEach(Array(Array(syllable.text).enumerated()), id: \.offset) { _, letter in
-                    Text(String(letter))
-                        .font(.system(size: fontSize, weight: weight))
-                        .foregroundStyle(color)
+                ForEach(Array(Array(syllable.text).enumerated()), id: \.offset) { letterIndex, letter in
+                    reporting(LyricPieceKey(syllable: index, letter: letterIndex), glyphs(String(letter)))
                 }
             }
         } else {
-            Text(syllable.text)
-                .font(.system(size: fontSize, weight: weight))
-                .foregroundStyle(color)
+            reporting(LyricPieceKey(syllable: index, letter: nil), glyphs(syllable.text))
         }
+    }
+
+    private func glyphs(_ text: String) -> some View {
+        Text(text)
+            .font(.system(size: fontSize, weight: weight))
+            .foregroundStyle(color)
+    }
+
+    @ViewBuilder
+    private func reporting(_ key: LyricPieceKey, _ content: some View) -> some View {
+        if reportsFrames {
+            content.anchorPreference(key: LyricPieceAnchors.self, value: .bounds) { [key: $0] }
+        } else {
+            content
+        }
+    }
+}
+
+/// A piece of a line, or one letter of a held piece.
+struct LyricPieceKey: Hashable {
+    let syllable: Int
+    let letter: Int?
+}
+
+/// Where each piece of a line is laid out.
+struct LyricPieceAnchors: PreferenceKey {
+    static let defaultValue: [LyricPieceKey: Anchor<CGRect>] = [:]
+
+    static func reduce(value: inout [LyricPieceKey: Anchor<CGRect>], nextValue: () -> [LyricPieceKey: Anchor<CGRect>]) {
+        value.merge(nextValue()) { _, next in next }
     }
 }
 
