@@ -1102,6 +1102,8 @@ struct MusicControlsView: View {
                 enableLyrics.toggle()
             }
         case .lyricsLayout:
+            // Not offered in the slot picker (`MusicControlButton.pickerOptions`);
+            // drawn here only for a value stored before it was withdrawn.
             // Switches between the large lyrics row and the classic layout,
             // turning lyrics on first when they are off.
             HoverButton(
