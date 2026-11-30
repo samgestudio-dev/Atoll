@@ -68,23 +68,52 @@ final class LyricsMotionTests: XCTestCase {
     }
 
     func testLettersSwellInTurnAndSettle() {
-        // 4 letters over 1.2 s: each starts 0.12 s after the last and stays
-        // up for 0.6 s.
-        let swollen = { (letter: Int, at: TimeInterval) in
-            AppleMusicWordMotion.isLetterSwollen(letter, of: 4, duration: 1.2, elapsed: at)
+        // 4 letters over 1.2 s: each starts 0.12 s after the last, is sent
+        // back down 0.6 s later, and has settled well after that.
+        let swell = { (letter: Int, at: TimeInterval) in
+            AppleMusicWordMotion.swell(letter: letter, of: 4, duration: 1.2, elapsed: at)
         }
-        XCTAssertFalse(swollen(0, -0.01))
-        XCTAssertTrue(swollen(0, 0))
-        XCTAssertFalse(swollen(1, 0.1))
-        XCTAssertTrue(swollen(1, 0.13))
-        XCTAssertTrue(swollen(0, 0.59))
-        XCTAssertFalse(swollen(0, 0.61))
-        XCTAssertTrue(swollen(3, 0.9))
-        XCTAssertFalse(swollen(3, 0.97))
+        XCTAssertEqual(swell(0, -0.01), 0)
+        XCTAssertEqual(swell(1, 0.1), 0)
+        XCTAssertGreaterThan(swell(0, 0.3), 0.3)
+        XCTAssertGreaterThan(swell(1, 0.6), swell(3, 0.6))
+        XCTAssertLessThan(swell(0, 3.5), 0.01)
     }
 
     func testZeroLengthWordNeverSwells() {
-        XCTAssertFalse(AppleMusicWordMotion.isLetterSwollen(0, of: 3, duration: 0, elapsed: 0))
+        XCTAssertEqual(AppleMusicWordMotion.swell(letter: 0, of: 3, duration: 0, elapsed: 0), 0)
+    }
+
+    func testGlowRisesThroughTheWordAndFadesAfterIt() {
+        XCTAssertEqual(AppleMusicWordMotion.glow(duration: 1.2, elapsed: -0.1), 0)
+        let atEnd = AppleMusicWordMotion.glow(duration: 1.2, elapsed: 1.2)
+        XCTAssertGreaterThan(atEnd, 0.9)
+        XCTAssertLessThan(AppleMusicWordMotion.glow(duration: 1.2, elapsed: 2.0), atEnd)
+        XCTAssertLessThan(AppleMusicWordMotion.glow(duration: 1.2, elapsed: 5.0), 0.01)
+    }
+
+    // MARK: Springs
+
+    func testSpringStartsAtRestAndArrives() {
+        for curve in [AppleMusicWordMotion.liftCurve, SpringStep(response: 0.5, dampingFraction: 1), SpringStep(response: 0.5, dampingFraction: 1.4)] {
+            XCTAssertEqual(curve.value(at: 0), 0)
+            XCTAssertEqual(curve.value(at: -1), 0)
+            XCTAssertEqual(curve.value(at: 10), 1, accuracy: 0.001)
+        }
+    }
+
+    /// Mass 1, stiffness 14, damping 7: worked by hand from the step
+    /// response of an under-damped spring.
+    func testLiftFollowsMusicsSpring() {
+        XCTAssertEqual(AppleMusicWordMotion.lift(elapsed: 0.5), 0.581, accuracy: 0.005)
+        XCTAssertEqual(AppleMusicWordMotion.lift(elapsed: 0.9), 0.879, accuracy: 0.005)
+    }
+
+    func testFullyDampedSpringNeverOvershoots() {
+        let curve = SpringStep(response: 0.8, dampingFraction: 1)
+        for step in 0...400 {
+            XCTAssertLessThanOrEqual(curve.value(at: Double(step) * 0.01), 1.0000001)
+        }
     }
 
     // MARK: Clock

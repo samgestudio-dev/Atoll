@@ -889,7 +889,7 @@ private struct MinimalisticReminderDetailsView: View {
     }
 
     private var progressBar: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: isProgressTimelinePaused)) { timeline in
+        TimelineView(.animation(minimumInterval: PlaybackProgressRefresh.interval, paused: isProgressTimelinePaused)) { timeline in
             MusicSliderView(
                 sliderValue: $sliderValue,
                 duration: Binding(
