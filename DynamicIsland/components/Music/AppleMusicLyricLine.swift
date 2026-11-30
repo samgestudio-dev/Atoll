@@ -136,8 +136,6 @@ enum AppleMusicLyricMetrics {
     static let featherEm: CGFloat = 0.9
     /// How far a word rises as it is sung, in ems.
     static let liftEm: CGFloat = 0.06
-    /// Blur on a word at the fastest point of its rise, in points.
-    static let liftBlur: CGFloat = 0.4
     /// A syllable held at least this long is drawn letter by letter, each
     /// letter swelling and glowing in turn.
     static let emphasisMinimumDuration: TimeInterval = 1.0
@@ -150,6 +148,49 @@ enum AppleMusicLyricMetrics {
     /// Glow around an emphasised syllable, as a fraction of the font size.
     static let glowRadiusEm: CGFloat = 0.35
     static let glowOpacity: Double = 0.8
+}
+
+// MARK: - Word motion
+
+/// How Apple Music moves a word and the letters of a held word, read from
+/// `LyricsX.framework` in Music.app. Each is a spring started once, when the
+/// word (or letter) begins or ends -- not a curve worked out every frame --
+/// so it carries on from wherever it is if playback jumps.
+///
+/// How far things move (the lift, the swell, the glow) comes from a specs
+/// struct that was not recovered; those stay in `AppleMusicLyricMetrics`.
+enum AppleMusicWordMotion {
+    /// A word rises on a slow, soft spring the moment it starts
+    /// (`CASpringAnimation` mass 1, stiffness 14, damping 7: a response of
+    /// about 1.7 s, lightly under-damped), and settles back on the same one.
+    static let lift = Animation.interpolatingSpring(mass: 1, stiffness: 14, damping: 7)
+
+    /// Music builds its springs from a period: mass 1, stiffness
+    /// (2π / period)², damping `ratio` × critical -- SwiftUI's
+    /// `spring(response:dampingFraction:)`. The swell and glow of a held
+    /// word use the word's length as the period, up to 3 s, fully damped.
+    static func emphasisSpring(duration: TimeInterval) -> Animation {
+        .spring(response: max(0.05, min(duration, 3)), dampingFraction: 1)
+    }
+
+    /// The glow fades on a fixed 1.5 s period.
+    static let glowFade = Animation.spring(response: 1.5, dampingFraction: 1)
+
+    /// Delay between one letter's swell and the next: 0.4 of a letter's
+    /// share of the word, at most 0.4 s.
+    static func letterStagger(duration: TimeInterval, letters: Int) -> TimeInterval {
+        guard letters > 0 else { return 0 }
+        return min(0.4 * duration / Double(letters), 0.4)
+    }
+
+    /// Whether a letter is swollen at `elapsed` seconds into its word: from
+    /// its stagger, for twice its share of the word.
+    static func isLetterSwollen(_ index: Int, of letters: Int, duration: TimeInterval, elapsed: TimeInterval) -> Bool {
+        guard letters > 0, duration > 0 else { return false }
+        let start = Double(index) * letterStagger(duration: duration, letters: letters)
+        let hold = 2 * duration / Double(letters)
+        return elapsed >= start && elapsed < start + hold
+    }
 }
 
 // MARK: - Line motion
@@ -298,9 +339,27 @@ private struct LyricSyllableView: View {
         return min(max((time - syllable.start) / syllable.duration, 0), 1)
     }
 
+    /// Seconds since the syllable started, while this is the current line.
+    private var elapsed: TimeInterval? {
+        time.map { $0 - syllable.start }
+    }
+
+    /// Whether the word has started. The rise is a spring set off by this
+    /// flipping -- once, when the word begins -- rather than a height
+    /// recomputed every frame.
+    private var isLifted: Bool {
+        guard let elapsed else { return false }
+        return elapsed >= 0
+    }
+
+    /// Whether a held syllable glows: from its start to its end.
+    private var isGlowing: Bool {
+        guard emphasizes, let elapsed else { return false }
+        return elapsed >= 0 && elapsed < syllable.duration
+    }
+
     var body: some View {
         let progress = self.progress
-        let glow = isCurrent ? peakSwell : 0
 
         ZStack(alignment: .topLeading) {
             glyphs(color: isCurrent ? unsung : idle)
@@ -314,36 +373,32 @@ private struct LyricSyllableView: View {
                         // The fill follows playback directly and is never
                         // animated: when the line changes, only the fade runs.
                         .transaction { $0.animation = nil }
-                    },
-                amount: glow
+                    }
             )
             .opacity(isCurrent ? 1 : 0)
         }
-        // A touch of blur while the word is rising, gone once it has
-        // settled, so a rise of a couple of pixels reads as movement rather
-        // than as the word stepping up.
-        .blur(radius: isCurrent ? liftBlur(progress) : 0)
-        .subpixelOffset(y: isCurrent ? -lift(progress) : 0)
-    }
-
-    /// Strongest where the rise is fastest, halfway through the syllable.
-    private func liftBlur(_ progress: Double) -> CGFloat {
-        guard progress > 0, progress < 1 else { return 0 }
-        return AppleMusicLyricMetrics.liftBlur * CGFloat(sin(.pi * progress))
+        .subpixelOffset(y: isLifted ? -fontSize * AppleMusicLyricMetrics.liftEm : 0)
+        .animation(AppleMusicWordMotion.lift, value: isLifted)
     }
 
     /// Only an emphasised syllable carries a shadow, and it carries one for
     /// as long as it exists. A shadow that came and went with the glow
     /// changed how the line was composited each time, and the words around
     /// it were redrawn a fraction of a pixel over -- the jitter in the
-    /// unsung words.
+    /// unsung words. The glow comes in on the held word's own spring and
+    /// fades on a 1.5 s one, as Music animates its layer's shadow opacity.
     @ViewBuilder
-    private func glowing<Content: View>(_ content: Content, amount: CGFloat) -> some View {
+    private func glowing<Content: View>(_ content: Content) -> some View {
         if emphasizes {
-            content.shadow(
-                color: sung.opacity(max(0.001, AppleMusicLyricMetrics.glowOpacity * amount)),
-                radius: fontSize * AppleMusicLyricMetrics.glowRadiusEm
-            )
+            content
+                .shadow(
+                    color: sung.opacity(isGlowing ? AppleMusicLyricMetrics.glowOpacity : 0.001),
+                    radius: fontSize * AppleMusicLyricMetrics.glowRadiusEm
+                )
+                .animation(
+                    isGlowing ? AppleMusicWordMotion.emphasisSpring(duration: syllable.duration) : AppleMusicWordMotion.glowFade,
+                    value: isGlowing
+                )
         } else {
             content
         }
@@ -363,26 +418,21 @@ private struct LyricSyllableView: View {
         )
     }
 
-    /// Rises with the fill, easing in and out, and stays up once sung.
-    private func lift(_ progress: Double) -> CGFloat {
-        let eased = progress * progress * (3 - 2 * progress)
-        return fontSize * AppleMusicLyricMetrics.liftEm * CGFloat(eased)
-    }
-
     @ViewBuilder
     private func glyphs(color: Color) -> some View {
         if emphasizes {
             let letters = Array(syllable.text)
             HStack(alignment: .firstTextBaseline, spacing: 0) {
                 ForEach(Array(letters.enumerated()), id: \.offset) { index, letter in
-                    let swell = isCurrent ? swell(ofLetter: index, of: letters.count) : 0
+                    let swollen = isSwollen(letter: index, of: letters.count)
                     rasterized(
                         Text(String(letter))
                             .font(.system(size: fontSize, weight: weight))
                             .foregroundStyle(color)
                     )
-                    .scaleEffect(1 + AppleMusicLyricMetrics.emphasisScale * swell, anchor: .bottom)
-                    .subpixelOffset(y: -fontSize * AppleMusicLyricMetrics.emphasisLiftEm * swell)
+                    .scaleEffect(swollen ? 1 + AppleMusicLyricMetrics.emphasisScale : 1, anchor: .bottom)
+                    .subpixelOffset(y: swollen ? -fontSize * AppleMusicLyricMetrics.emphasisLiftEm : 0)
+                    .animation(AppleMusicWordMotion.emphasisSpring(duration: syllable.duration), value: swollen)
                 }
             }
         } else {
@@ -403,24 +453,12 @@ private struct LyricSyllableView: View {
         }
     }
 
-    /// How swollen a letter is, 0...1. Each letter swells and settles over
-    /// most of the syllable, starting a little after the one before it, so
-    /// the swell rolls through the word as it is held -- and has settled by
-    /// the time the next word starts, as in Apple Music.
-    private func swell(ofLetter index: Int, of count: Int) -> CGFloat {
-        guard let time, count > 0, syllable.duration > 0 else { return 0 }
-        let stagger = syllable.duration * 0.4 * Double(index) / Double(count)
-        let span = syllable.duration * 0.62
-        let local = (time - syllable.start - stagger) / span
-        guard local > 0, local < 1 else { return 0 }
-        return CGFloat(sin(.pi * local))
-    }
-
-    /// The glow follows the strongest swell in the syllable.
-    private var peakSwell: CGFloat {
-        guard emphasizes else { return 0 }
-        let count = syllable.text.count
-        return (0..<count).map { swell(ofLetter: $0, of: count) }.max() ?? 0
+    /// Each letter of a held word swells in turn and settles again, as
+    /// Music does it: a stagger of 0.4 of a letter's share of the word
+    /// (at most 0.4 s), held for twice that share, on the word's spring.
+    private func isSwollen(letter index: Int, of count: Int) -> Bool {
+        guard let elapsed else { return false }
+        return AppleMusicWordMotion.isLetterSwollen(index, of: count, duration: syllable.duration, elapsed: elapsed)
     }
 }
 
