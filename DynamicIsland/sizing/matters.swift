@@ -425,6 +425,38 @@ func notchShadowPaddingValue(isMinimalistic: Bool) -> CGFloat {
 /// left edge, pushing the notch off-centre.
 let closedHUDWindowAllowance = CGSize(width: cornerRadiusInsets.closed.bottom * 2 + 8, height: 8)
 
+/// How much larger the open notch's frame is than the notch itself: room for
+/// the open shape's outward top corners and its shadow.
+let openNotchFrameAllowance = CGSize(width: 24, height: 12)
+
+/// The space a notch of `notchSize` takes in its window: the notch, the room
+/// the open notch needs around it (`openNotchFrameAllowance`), the top bleed
+/// on a display with a camera housing or the island's top offset and shadow
+/// inset on one without, and the shadow below.
+///
+/// The one answer to "how big is the notch's frame". `ContentView` lays the
+/// notch out in this frame, and `AppDelegate` sizes each window to it as if
+/// open, so whatever the notch shows, the window has room for it. When the
+/// two were worked out separately the window came up 24 x 12 pt short of the
+/// open frame; the hosting view then grew the window to fit, from the
+/// window's bottom-left corner, and the notch was drawn off-centre to the
+/// right. A change to the notch's frame belongs here, so both follow it.
+func notchFrameSize(
+    for notchSize: CGSize,
+    isOpen: Bool,
+    isDynamicIslandMode: Bool,
+    isMinimalistic: Bool
+) -> CGSize {
+    let allowance = isOpen ? openNotchFrameAllowance : .zero
+    let width = notchSize.width + allowance.width
+        + (isDynamicIslandMode ? dynamicIslandShadowInset * 2 : 0)
+    let height = notchSize.height + allowance.height
+        + (isDynamicIslandMode
+            ? dynamicIslandTopOffset + dynamicIslandShadowInset * 2
+            : notchTopScreenBleedAmount + notchShadowPaddingValue(isMinimalistic: isMinimalistic))
+    return CGSize(width: width.rounded(), height: height.rounded())
+}
+
 func addShadowPadding(to size: CGSize, isMinimalistic: Bool) -> CGSize {
     CGSize(width: size.width, height: size.height + notchShadowPaddingValue(isMinimalistic: isMinimalistic))
 }

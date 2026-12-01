@@ -868,13 +868,24 @@ struct ContentView: View {
             }
     }
 
+    /// The notch's frame in its window; the window is sized from the same
+    /// function (`notchFrameSize`), so the frame always fits.
+    private var notchFrame: CGSize {
+        notchFrameSize(
+            for: dynamicNotchSize,
+            isOpen: vm.notchState == .open,
+            isDynamicIslandMode: isDynamicIslandMode,
+            isMinimalistic: enableMinimalisticUI
+        )
+    }
+
     private var rootBodyView: some View {
         ZStack(alignment: .top) {
             configuredMainLayout
         }
         .frame(
-            maxWidth: (dynamicNotchSize.width + (vm.notchState == .open ? 24 : 0) + (isDynamicIslandMode ? dynamicIslandShadowInset * 2 : 0)).rounded(),
-            maxHeight: (dynamicNotchSize.height + (vm.notchState == .open ? 12 : 0) + (isIslandMode ? 0 : notchTopScreenBleedAmount) + (isDynamicIslandMode ? dynamicIslandTopOffset + dynamicIslandShadowInset * 2 : currentShadowPadding)).rounded(),
+            maxWidth: notchFrame.width,
+            maxHeight: notchFrame.height,
             alignment: .top
         )
         .animation(nil, value: vm.notchState)
@@ -2717,8 +2728,8 @@ struct ContentView: View {
         let tolerance: CGFloat = 4
         // Same extents the open layout is framed with (see `rootBodyView`).
         let size = dynamicNotchSize
-        let width = size.width + 24 + tolerance * 2
-        let height = size.height + 12 + pillTopOffset + tolerance
+        let width = size.width + openNotchFrameAllowance.width + tolerance * 2
+        let height = size.height + openNotchFrameAllowance.height + pillTopOffset + tolerance
         let rect = CGRect(x: screen.frame.midX - width / 2,
                           y: screen.frame.maxY - height,
                           width: width,

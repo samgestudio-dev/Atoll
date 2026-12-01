@@ -677,16 +677,23 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         )
     }
 
-    /// Adds Dynamic Island shadow/top insets on non-notch screens, or top bleed on physical-notch screens.
+    /// The window for `baseSize` on `screen`: the frame the notch is laid out
+    /// in there (`notchFrameSize`), as if open -- the window keeps the open
+    /// size closed too (#956). Every size handed to `resizeWindows` already
+    /// carries the shadow padding below the notch, which the frame adds
+    /// itself.
     private func adjustedSizeForScreen(_ baseSize: CGSize, screen: NSScreen) -> CGSize {
-        var adjusted = baseSize
-        if shouldUseDynamicIslandMode(for: screen.localizedName) {
-            adjusted.width += dynamicIslandShadowInset * 2
-            adjusted.height += dynamicIslandTopOffset
-        } else {
-            adjusted.height += notchTopScreenBleed(for: screen.localizedName)
-        }
-        return adjusted
+        let isMinimalistic = Defaults[.enableMinimalisticUI]
+        let notchSize = CGSize(
+            width: baseSize.width,
+            height: baseSize.height - notchShadowPaddingValue(isMinimalistic: isMinimalistic)
+        )
+        return notchFrameSize(
+            for: notchSize,
+            isOpen: true,
+            isDynamicIslandMode: shouldUseDynamicIslandMode(for: screen.localizedName),
+            isMinimalistic: isMinimalistic
+        )
     }
 
     func ensureWindowSize(_ size: CGSize, animated: Bool, force: Bool = false) {
