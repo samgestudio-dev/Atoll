@@ -471,8 +471,7 @@ final class LyricLayerLineView: NSView {
     }
 
     /// A letter of a held piece swelling (and glowing) or settling, on the
-    /// piece's own spring. How far it goes follows how long the piece is
-    /// held: Music's emphasis factor, min(length, 2 s) - 1.
+    /// piece's own spring, to its full swell and glow.
     private func setSwell(_ piece: PieceLayer, letter: Int, up: Bool, animated: Bool) {
         let fontSize = line?.fontSize ?? 14
         let intensity = AppleMusicLyricMetrics.emphasisIntensity(duration: piece.syllable.duration)
