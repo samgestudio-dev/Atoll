@@ -374,17 +374,30 @@ struct LyricsLayoutSwitchButton: View {
 
 /// The large lyrics row's lyrics: Apple Music's bold, flowing lines with no
 /// panel around them. The classic layout keeps `LyricsSidePanelView`.
+///
+/// Under Reduce Motion or Low Power Mode (`LyricsMotionPolicy`) the same
+/// lines, at the same size and weight, are drawn by the plain swept list
+/// instead of the flowing column.
 struct LargeLyricsPanelView: View {
     @ObservedObject private var musicManager = MusicManager.shared
+    @ObservedObject private var motion = LyricsMotionPolicy.shared
     @EnvironmentObject private var vm: DynamicIslandViewModel
     @Default(.playerColorTinting) private var playerColorTinting
     @State private var suppressionToken = UUID()
     @State private var isSuppressing = false
     @State private var isHovering = false
 
-    /// Apple Music's look: bold lines, white where sung, the rest in a grey
-    /// that keeps the column readable without competing with the current line.
     private var lyricsStyle: SyncedLyricsStyle {
+        Self.lyricsStyle(
+            tint: musicManager.albumTint(tinting: playerColorTinting),
+            mode: motion.mode
+        )
+    }
+
+    /// Apple Music's look: bold lines, white where sung, the rest in a grey
+    /// that keeps the column readable without competing with the current
+    /// line. Flowing unless `mode` asks for the plain list.
+    static func lyricsStyle(tint: Color, mode: LyricsMotionMode) -> SyncedLyricsStyle {
         SyncedLyricsStyle(
             fontSize: 17,
             lineSpacing: 14,
@@ -393,10 +406,10 @@ struct LargeLyricsPanelView: View {
             sung: .white,
             unsung: .white.opacity(0.42),
             idle: .white.opacity(0.42),
-            tint: musicManager.albumTint(tinting: playerColorTinting),
+            tint: tint,
             currentWeight: .bold,
             idleWeight: .bold,
-            flowing: true
+            flowing: !mode.usesPlainLyrics
         )
     }
 
@@ -1186,6 +1199,7 @@ struct NotchHomeView: View {
     @ObservedObject var coordinator = DynamicIslandViewCoordinator.shared
     @ObservedObject private var extensionNotchExperienceManager = ExtensionNotchExperienceManager.shared
     @ObservedObject private var musicManager = MusicManager.shared
+    @ObservedObject private var lyricsMotion = LyricsMotionPolicy.shared
     @Default(.showStandardMediaControls) private var showStandardMediaControls
     @Default(.autoHideInactiveNotchMediaPlayer) private var autoHideInactiveNotchMediaPlayer
     @Default(.showCalendar) private var showCalendar
@@ -1310,8 +1324,7 @@ struct NotchHomeView: View {
                 }
             }
         }
-        .transition(.opacity.animation(.smooth.speed(0.9))
-            .combined(with: .move(edge: .top)))
+        .transition(LyricsLayoutMotion.contentTransition(for: lyricsMotion.mode))
         .blur(radius: vm.notchState == .closed ? 30 : 0)
         .padding(Defaults[.enableMinimalisticUI] ? 0 : 8) //Putting the main padding for home view here for consistency
     }

@@ -18,6 +18,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 - **Lyrics:** Two lyrics layouts, switched from a button in the player or in Settings: Large, the lyrics column beside a compact player whose title and artist scroll together under the artwork; and Classic, the standard player with one lyric line under the artist, or the lyrics panel when the calendar is not beside it. Both use the same lyrics and the same Apple Music-style progress bar, and changing layout morphs the artwork, track info, progress bar and controls from one to the other.
+- **Lyrics:** With Reduce Motion or Low Power Mode on, the Large layout shows the plain lyrics list at its own size, and the title and artist stop scrolling; with Reduce Motion, changing layout is a short crossfade.
 - **Media:** The glow behind the album artwork is evened out across covers: blue and purple artwork glows as clearly as red, and white artwork no longer glares.
 - **Media:** The large player names the source app in its own colour — Apple Music in red, Spotify in green — or a colour from the artwork for apps without one.
 - **Onboarding:** The welcome flow is redesigned as a native macOS setup: it shows what Atoll does, explains each permission before asking (each can be skipped), lets you pick the standard or minimalistic layout, and has Back and Continue buttons with a progress indicator.

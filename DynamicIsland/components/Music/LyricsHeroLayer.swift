@@ -81,7 +81,12 @@ extension View {
 struct LyricsHeroLayer: View {
     @EnvironmentObject private var vm: DynamicIslandViewModel
     @ObservedObject private var musicManager = MusicManager.shared
+    @ObservedObject private var motion = LyricsMotionPolicy.shared
     @Default(.lightingEffect) private var lightingEffect
+    /// Stands in for `albumArtNamespace` under Reduce Motion, so the artwork
+    /// is matched with nothing and fades with the layout change instead of
+    /// flying to the classic player's artwork.
+    @Namespace private var unmatchedArtwork
 
     let rects: [LyricsHeroSlot: CGRect]
     let albumArtNamespace: Namespace.ID
@@ -114,7 +119,7 @@ struct LyricsHeroLayer: View {
         // one on a track change, as Apple Music's does, rather than flipping.
         AlbumArtView(
             vm: vm,
-            albumArtNamespace: albumArtNamespace,
+            albumArtNamespace: motion.mode.crossfadesLayoutChange ? unmatchedArtwork : albumArtNamespace,
             showsAppIcon: false,
             showsLightingEffect: false,
             flipsOnTrackChange: false
@@ -173,7 +178,8 @@ struct LyricsHeroLayer: View {
             rowWidth: rowWidth,
             leadingInset: underlap,
             lineSpacing: 2,
-            leadingFade: CompactTrackMarquee.defaultLeadingFade
+            leadingFade: CompactTrackMarquee.defaultLeadingFade,
+            isPaused: motion.mode.pausesMarquee
         )
         .frame(width: rowWidth, height: rect.height, alignment: .topLeading)
         // Behind the progress bar's times.

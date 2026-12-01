@@ -333,4 +333,76 @@ final class LyricsMotionTests: XCTestCase {
         manager.updateFromPlaybackState(state)
         XCTAssertEqual(manager.elapsedTime, 10)
     }
+
+    // MARK: Reduce Motion and Low Power Mode
+
+    func testEitherSwitchShowsThePlainListAndStopsTheMarquee() {
+        let cases: [(LyricsMotionMode, Bool)] = [
+            (.full, false),
+            (LyricsMotionMode(reducesMotion: true, isLowPower: false), true),
+            (LyricsMotionMode(reducesMotion: false, isLowPower: true), true),
+            (LyricsMotionMode(reducesMotion: true, isLowPower: true), true),
+        ]
+        for (mode, reduced) in cases {
+            XCTAssertEqual(mode.usesPlainLyrics, reduced, "\(mode)")
+            XCTAssertEqual(mode.pausesMarquee, reduced, "\(mode)")
+        }
+    }
+
+    func testOnlyReduceMotionCrossfadesTheLayoutChange() {
+        XCTAssertFalse(LyricsMotionMode.full.crossfadesLayoutChange)
+        XCTAssertTrue(LyricsMotionMode(reducesMotion: true, isLowPower: false).crossfadesLayoutChange)
+        XCTAssertFalse(LyricsMotionMode(reducesMotion: false, isLowPower: true).crossfadesLayoutChange)
+        XCTAssertTrue(LyricsMotionMode(reducesMotion: true, isLowPower: true).crossfadesLayoutChange)
+    }
+
+    func testDebugOverrideWinsEitherWay() {
+        XCTAssertFalse(LyricsMotionPolicy.resolve(system: false, override: nil))
+        XCTAssertTrue(LyricsMotionPolicy.resolve(system: true, override: nil))
+        XCTAssertTrue(LyricsMotionPolicy.resolve(system: false, override: true))
+        XCTAssertFalse(LyricsMotionPolicy.resolve(system: true, override: false))
+    }
+
+    @MainActor
+    func testLargeLayoutFallsBackToThePlainListAtItsOwnSize() {
+        let flowing = LargeLyricsPanelView.lyricsStyle(tint: .red, mode: .full)
+        let lowPower = LargeLyricsPanelView.lyricsStyle(
+            tint: .red,
+            mode: LyricsMotionMode(reducesMotion: false, isLowPower: true)
+        )
+        let reduced = LargeLyricsPanelView.lyricsStyle(
+            tint: .red,
+            mode: LyricsMotionMode(reducesMotion: true, isLowPower: false)
+        )
+        XCTAssertTrue(flowing.flowing)
+        XCTAssertFalse(lowPower.flowing)
+        XCTAssertFalse(reduced.flowing)
+        for plain in [lowPower, reduced] {
+            XCTAssertEqual(plain.fontSize, flowing.fontSize)
+            XCTAssertEqual(plain.lineSpacing, flowing.lineSpacing)
+            XCTAssertEqual(plain.instrumentalFontSize, flowing.instrumentalFontSize)
+            XCTAssertEqual(plain.currentWeight, flowing.currentWeight)
+            XCTAssertEqual(plain.idleWeight, flowing.idleWeight)
+            XCTAssertEqual(plain.sung, flowing.sung)
+            XCTAssertEqual(plain.unsung, flowing.unsung)
+        }
+    }
+
+    func testLayoutChangeIsShortOnlyUnderReduceMotion() {
+        XCTAssertEqual(LyricsLayoutMotion.resizeDuration(for: .full), LyricsLayoutMotion.resizeDuration)
+        XCTAssertEqual(
+            LyricsLayoutMotion.resizeDuration(for: LyricsMotionMode(reducesMotion: false, isLowPower: true)),
+            LyricsLayoutMotion.resizeDuration
+        )
+        XCTAssertEqual(
+            LyricsLayoutMotion.resizeDuration(for: LyricsMotionMode(reducesMotion: true, isLowPower: false)),
+            LyricsLayoutMotion.crossfadeDuration
+        )
+        XCTAssertLessThan(LyricsLayoutMotion.crossfadeDuration, LyricsLayoutMotion.resizeDuration)
+        XCTAssertEqual(LyricsLayoutMotion.resize(for: .full), LyricsLayoutMotion.resize)
+        XCTAssertNotEqual(
+            LyricsLayoutMotion.resize(for: LyricsMotionMode(reducesMotion: true, isLowPower: false)),
+            LyricsLayoutMotion.resize
+        )
+    }
 }

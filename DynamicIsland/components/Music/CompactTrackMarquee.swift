@@ -26,6 +26,10 @@ import SwiftUI
 ///
 /// The row is as wide as the whole header, artwork included; the text rests
 /// `leadingInset` in from its left edge, beside the artwork.
+///
+/// While `isPaused` (Reduce Motion or Low Power Mode) nothing moves: each
+/// line rests at its start, a long one cut off by the right edge's fade, and
+/// the timeline stops ticking.
 struct CompactTrackMarquee: View, Animatable {
     struct Line {
         let text: String
@@ -43,6 +47,8 @@ struct CompactTrackMarquee: View, Animatable {
     /// Width of the leading fade: in front of the resting text beside the
     /// artwork, or at the row's own edge without it.
     var leadingFade: CGFloat = CompactTrackMarquee.defaultLeadingFade
+    /// Holds every line at its start, with the timeline stopped.
+    var isPaused: Bool = false
 
     /// The row's width and where its text rests animate, so the marquee can
     /// grow into or out of running under the artwork as the layout changes.
@@ -85,7 +91,11 @@ struct CompactTrackMarquee: View, Animatable {
 
     var body: some View {
         let distances = self.distances
-        let moving = max(Self.duration(of: distances.title), Self.duration(of: distances.subtitle))
+        // Nothing to move while paused: a cycle of no length keeps both
+        // lines at rest and the timeline below stopped.
+        let moving = isPaused
+            ? 0
+            : max(Self.duration(of: distances.title), Self.duration(of: distances.subtitle))
 
         // Paced by the display rather than a fixed rate: on a 120 Hz screen a
         // 60 fps marquee visibly judders.
@@ -98,6 +108,8 @@ struct CompactTrackMarquee: View, Animatable {
         }
         .onChange(of: title.text) { _, _ in cycleStart = Date() }
         .onChange(of: subtitle.text) { _, _ in cycleStart = Date() }
+        // Picks up with a rest rather than midway through a lap.
+        .onChange(of: isPaused) { _, _ in cycleStart = Date() }
     }
 
     /// Time into the current cycle's movement; negative while resting.

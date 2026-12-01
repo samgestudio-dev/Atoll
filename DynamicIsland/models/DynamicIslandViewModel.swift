@@ -427,7 +427,8 @@ class DynamicIslandViewModel: NSObject, ObservableObject {
             force: false
         )
 
-        withAnimation(LyricsLayoutMotion.resize) {
+        let motion = LyricsMotionPolicy.shared.mode
+        withAnimation(LyricsLayoutMotion.resize(for: motion)) {
             lyricsLayout = layout
             if notchSize != target {
                 notchSize = target
@@ -450,7 +451,10 @@ class DynamicIslandViewModel: NSObject, ObservableObject {
             )
         }
         lyricsLayoutWindowSettle = settle
-        DispatchQueue.main.asyncAfter(deadline: .now() + LyricsLayoutMotion.resizeDuration, execute: settle)
+        DispatchQueue.main.asyncAfter(
+            deadline: .now() + LyricsLayoutMotion.resizeDuration(for: motion),
+            execute: settle
+        )
     }
 
     private func updateSideLyricsNotchSizeIfNeeded() {
