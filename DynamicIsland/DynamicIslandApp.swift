@@ -948,6 +948,18 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             self?.debouncedUpdateWindowSize()
         }.store(in: &cancellables)
 
+        // Any setting can change what the notch shows, and with it the frame
+        // the window has to hold (`notchFrameSize`). Following every change,
+        // rather than only the settings listed here, keeps one added later
+        // from leaving the window short of its notch until something else
+        // resizes it -- in the meantime the hosting view grew the window to
+        // fit, from its bottom-left corner, off-centre. An unchanged size
+        // resizes nothing.
+        NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification)
+            .receive(on: RunLoop.main)
+            .sink { [weak self] _ in self?.debouncedUpdateWindowSize() }
+            .store(in: &cancellables)
+
         // The island's top margin is part of the window height on non-notch displays.
         Defaults.publisher(.dynamicIslandTopMargin, options: []).sink { [weak self] _ in
             self?.debouncedUpdateWindowSize()
