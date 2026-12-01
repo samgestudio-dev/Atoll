@@ -93,11 +93,14 @@ struct LyricsHeroLayer: View {
             if let rect = rects[.trackInfo] {
                 trackInfo(in: rect)
             }
-            if let rect = rects[.progress] {
-                progress(in: rect)
-            }
             if let rect = rects[.artwork] {
                 artwork(in: rect)
+            }
+            // On top: the elapsed time is drawn just above the bar's leading
+            // end, across the artwork's bottom edge and into its glow. Under
+            // them, the blurred artwork and the screened glow covered it.
+            if let rect = rects[.progress] {
+                progress(in: rect)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
