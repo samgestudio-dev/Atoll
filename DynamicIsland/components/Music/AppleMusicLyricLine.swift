@@ -146,20 +146,24 @@ enum AppleMusicLyricMetrics {
     /// and glowing in turn.
     static let emphasisMinimumDuration: TimeInterval = 1.0
     static let emphasisMaximumLetters = 7
-    /// `emphasizingScaleRange` 1...1.14: the extra size a letter reaches at
-    /// the top of its swell, for a word held two seconds or more.
-    static let emphasisScale: CGFloat = 0.14
+    /// The extra size a letter reaches at the top of its swell. Music's
+    /// `emphasizingScaleRange` is 1...1.14, scaled down by how long the word
+    /// is held; that left a word held under 1.5 s barely moving, so every
+    /// emphasised word swells fully here, as in the earlier version.
+    static let emphasisScale: CGFloat = 0.12
     /// How far a swelling letter also rises, in ems.
     static let emphasisLiftEm: CGFloat = 0.06
-    /// `glowRadius` 5 pt and `glowRange` 0...0.4: the glow (a shadow) round
-    /// a swelling letter, at its strongest.
-    static let glowRadiusEm: CGFloat = 5 / musicFontSize
-    static let glowOpacity: Double = 0.4
+    /// The glow (a shadow) round a swelling letter, at its strongest.
+    /// Stronger than Music's `glowRange` 0...0.4 and `glowRadius` 5 pt, by
+    /// choice: those read as no glow at the notch's size.
+    static let glowRadiusEm: CGFloat = 0.35
+    static let glowOpacity: Double = 0.8
 
-    /// How strongly a held word is emphasised, 0...1: Music's factor,
-    /// min(length, 2 s) - 1, set when the lyrics are read.
+    /// How strongly a held word is emphasised, 0...1: fully, for every word
+    /// held long enough to be emphasised at all. (Music scales it by
+    /// min(length, 2 s) - 1, which hid the wave on most held words.)
     static func emphasisIntensity(duration: TimeInterval) -> CGFloat {
-        CGFloat(max(0, min(duration, 2) - 1))
+        duration >= emphasisMinimumDuration ? 1 : 0
     }
 }
 

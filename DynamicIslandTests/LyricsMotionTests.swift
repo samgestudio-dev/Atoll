@@ -152,9 +152,11 @@ final class LyricsMotionTests: XCTestCase {
 
     // MARK: Music's numbers
 
-    func testEmphasisGrowsWithHoldUpToTwoSeconds() {
+    func testEveryHeldWordIsEmphasisedFully() {
         XCTAssertEqual(AppleMusicLyricMetrics.emphasisIntensity(duration: 0.8), 0)
-        XCTAssertEqual(AppleMusicLyricMetrics.emphasisIntensity(duration: 1.5), 0.5, accuracy: 0.0001)
+        XCTAssertEqual(AppleMusicLyricMetrics.emphasisIntensity(duration: 1.0), 1)
+        XCTAssertEqual(AppleMusicLyricMetrics.emphasisIntensity(duration: 1.2), 1)
+        XCTAssertEqual(AppleMusicLyricMetrics.emphasisIntensity(duration: 1.5), 1)
         XCTAssertEqual(AppleMusicLyricMetrics.emphasisIntensity(duration: 4), 1)
     }
 
