@@ -119,6 +119,11 @@ struct FlowingLyricsColumn: NSViewRepresentable {
     let lineSpacing: CGFloat
     let fontSize: CGFloat
     let highlight: Color
+    /// How far the hover panel reaches past the column on either side. The
+    /// view is this much wider on each side than `size`, with the rows kept
+    /// at `size`, so the panel is not clipped; whoever places the column
+    /// lets it hang out by as much.
+    let hoverOutset: CGFloat
     let onHover: (Int?) -> Void
     let onTap: (Int) -> Void
 
@@ -378,8 +383,9 @@ final class FlowingLyricsColumnView: NSView {
 
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        scrollView.frame = CGRect(origin: .zero, size: spec.size)
-        fade.frame = CGRect(origin: .zero, size: spec.size)
+        let outer = CGSize(width: spec.size.width + spec.hoverOutset * 2, height: spec.size.height)
+        scrollView.frame = CGRect(origin: .zero, size: outer)
+        fade.frame = CGRect(origin: .zero, size: outer)
 
         layOut(width: spec.size.width)
         let anchorPoint = spec.size.height * spec.anchor
@@ -442,7 +448,7 @@ final class FlowingLyricsColumnView: NSView {
             tops.append(tops[tops.count - 1] + height + spec.lineSpacing)
         }
         self.tops = tops
-        let frame = CGRect(x: 0, y: 0, width: contentWidth, height: max(contentBottom, 1))
+        let frame = CGRect(x: 0, y: 0, width: contentWidth + spec.hoverOutset * 2, height: max(contentBottom, 1))
         if document.frame != frame { document.frame = frame }
     }
 
@@ -649,15 +655,15 @@ final class FlowingLyricsColumnView: NSView {
     private func place(_ view: FlowingRowView, at position: Int) {
         guard let spec else { return }
         let height = measured[rows[position].id]?.height ?? 0
-        let frame = CGRect(x: 0, y: tops[position], width: spec.size.width, height: height)
+        let frame = CGRect(x: spec.hoverOutset, y: tops[position], width: spec.size.width, height: height)
         if view.frame != frame {
             view.frame = frame
             view.host.view.frame = view.bounds
         }
         view.highlight.frame = CGRect(
-            x: spec.horizontalPadding * 0.5,
+            x: spec.horizontalPadding * 0.5 - spec.hoverOutset,
             y: -spec.lineSpacing * 0.5,
-            width: max(0, spec.size.width - spec.horizontalPadding),
+            width: max(0, spec.size.width - spec.horizontalPadding + spec.hoverOutset * 2),
             height: height + spec.lineSpacing
         )
         view.highlight.cornerRadius = spec.fontSize * 0.5

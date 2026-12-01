@@ -337,6 +337,15 @@ struct SyncedLyricsList: View {
 /// SwiftUI decides what each row shows; the column itself -- where the rows
 /// sit, how they move, scroll, blur and fade, and the pointer over them --
 /// is AppKit and Core Animation (`FlowingLyricsColumn`).
+/// The view's own rectangle, widened by `outset` on the left and right.
+private struct HorizontalOutsetRect: Shape {
+    let outset: CGFloat
+
+    func path(in rect: CGRect) -> Path {
+        Path(rect.insetBy(dx: -outset, dy: 0))
+    }
+}
+
 private struct FlowingLyricsList: View {
     @ObservedObject var musicManager: MusicManager
     let style: SyncedLyricsStyle
@@ -369,7 +378,8 @@ private struct FlowingLyricsList: View {
                 column(size: geo.size)
             }
         }
-        .clipped()
+        // Clipped top and bottom only as wide as the hover panel reaches.
+        .clipShape(HorizontalOutsetRect(outset: Self.hoverOutset))
         .onAppear {
             rebuildRows()
             layerFocus = focusPosition(for: musicManager.currentLyricIndex)
@@ -466,6 +476,7 @@ private struct FlowingLyricsList: View {
             lineSpacing: style.lineSpacing,
             fontSize: style.fontSize,
             highlight: style.sung.opacity(0.08),
+            hoverOutset: Self.hoverOutset,
             onHover: { row in
                 if hoveredRow != row { hoveredRow = row }
             },
@@ -474,8 +485,12 @@ private struct FlowingLyricsList: View {
                 seek(to: row)
             }
         )
-        .frame(width: size.width, height: size.height)
+        .frame(width: size.width + Self.hoverOutset * 2, height: size.height)
+        .padding(.horizontal, -Self.hoverOutset)
     }
+
+    /// How far the hover panel reaches past the lyrics on either side.
+    private static let hoverOutset: CGFloat = 8
 
     /// A row's content. Not moved, blurred or faded here: the column does
     /// that to the whole row.
