@@ -3337,6 +3337,8 @@ struct Media: View {
     @Default(.autoHideInactiveNotchMediaPlayer) private var autoHideInactiveNotchMediaPlayer
     @Default(.enableLyrics) private var enableLyrics
     @Default(.pinLyricsWhenClosed) private var pinLyricsWhenClosed
+    @Default(.lyricsCacheLimitMB) private var lyricsCacheLimitMB
+    @State private var lyricsCacheUsage: Int64?
     @Default(.pinnedLyricContext) private var pinnedLyricContext
     @Default(.lyricHighlightStyle) private var lyricHighlightStyle
     @Default(.lyricsPanelWidth) private var lyricsPanelWidth
@@ -3622,6 +3624,46 @@ struct Media: View {
                     }
                     .settingsHighlight(id: highlightID("Word-by-word timing"))
                     Text("When LRCLIB only times each line, also looks the track up on NetEase, whose lyrics often time every word. The highlight then follows the words as they are sung instead of estimating them.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+
+                if enableLyrics {
+                    Stepper(value: $lyricsCacheLimitMB, in: 0...2_000, step: 10) {
+                        HStack {
+                            Text("Lyrics cache")
+                            Spacer()
+                            Text(lyricsCacheLimitMB == 0 ? String(localized: "Off") : "\(lyricsCacheLimitMB) MB")
+                                .foregroundStyle(.secondary)
+                                .monospacedDigit()
+                        }
+                    }
+                    .settingsHighlight(id: highlightID("Lyrics cache"))
+
+                    HStack {
+                        Text(lyricsCacheUsage.map {
+                            String(localized: "In use: \(ByteCountFormatter.string(fromByteCount: $0, countStyle: .file))")
+                        } ?? " ")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                        Spacer()
+                        Button("Clear") {
+                            Task {
+                                await LyricsDiskCache.shared.removeAll()
+                                lyricsCacheUsage = await LyricsDiskCache.shared.size()
+                            }
+                        }
+                        .disabled((lyricsCacheUsage ?? 0) == 0)
+                    }
+                    .task(id: lyricsCacheLimitMB) {
+                        // Read after the limit settles, so a lowered limit
+                        // shows what is left once the oldest lyrics are gone.
+                        try? await Task.sleep(for: .milliseconds(300))
+                        lyricsCacheUsage = await LyricsDiskCache.shared.size()
+                    }
+
+                    Text("Keeps the lyrics of tracks already played on this Mac, so they show at once the next time -- after a relaunch too -- without being looked up again. When the cache is full, the lyrics used longest ago make room.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)

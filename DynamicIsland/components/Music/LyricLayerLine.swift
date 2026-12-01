@@ -375,13 +375,20 @@ final class LyricLayerLineView: NSView {
     // MARK: Clock
 
     /// Music's display link: running only while the line is sung and
-    /// playback moves, at 30 frames a second -- enough for a sweep a few
-    /// points tall -- and stopped otherwise.
+    /// playback moves, and stopped otherwise.
+    ///
+    /// At 60 frames a second, not 30. At 30, Instruments counted nearly
+    /// every frame of the sweep as presented a frame late (725 hitches in
+    /// 25 s on a 60 Hz display, against 19 at 60) -- and a frame costs the
+    /// app one mask moved, so the higher rate is about 1.5 ms a second.
     private func updateClock() {
         let runs = window != nil && (line?.playback?.isMoving ?? false)
         if runs, displayLink == nil {
             let link = displayLink(target: self, selector: #selector(displayLinkFired))
-            link.preferredFrameRateRange = CAFrameRateRange(minimum: 15, maximum: 30, preferred: 30)
+            // Never below 60: given room, the system settles on 30 when
+            // little else is moving, and the late frames came back with it.
+            // Up to 120 where the display goes that high.
+            link.preferredFrameRateRange = CAFrameRateRange(minimum: 60, maximum: 120, preferred: 120)
             link.add(to: .main, forMode: .common)
             displayLink = link
         }
@@ -567,4 +574,5 @@ enum LyricGlyphImages {
         cache.setObject(image, forKey: key)
         return image
     }
+
 }

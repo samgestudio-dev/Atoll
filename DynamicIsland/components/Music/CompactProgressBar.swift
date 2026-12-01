@@ -78,10 +78,18 @@ struct CompactProgressBar: View {
             let size = geometry.size
             // Read once rather than in every frame the timeline draws.
             let tint = self.tint
-            // Paused whenever the position cannot move or is not shown: a live
-            // stream draws no position, and at a rate of 0 it stands still.
-            TimelineView(.animation(minimumInterval: PlaybackProgressRefresh.interval, paused: !musicManager.isPlaying || isScrubbing
-                || musicManager.isLiveStream || musicManager.playbackRate == 0)) { timeline in
+            // The bar moves itself (`ProgressFillBar`); the timeline only
+            // drives what reads the position while the bar is in use: the
+            // times, once a second, and the waveform at its own pace. At
+            // rest it stays paused, and nothing here redraws while a song
+            // plays. Paused too whenever the position cannot move or is not
+            // shown: a live stream draws no position, and at a rate of 0 it
+            // stands still.
+            TimelineView(.animation(
+                minimumInterval: showsWaveform ? PlaybackProgressRefresh.interval : 1,
+                paused: !engaged || !musicManager.isPlaying || isScrubbing
+                    || musicManager.isLiveStream || musicManager.playbackRate == 0
+            )) { timeline in
                 let position = scrubPosition ?? musicManager.estimatedPlaybackPosition(at: timeline.date)
                 ZStack(alignment: .topLeading) {
                     // The backdrop behind the bar and its times.
@@ -146,15 +154,15 @@ struct CompactProgressBar: View {
             )
             .frame(width: width, height: Self.waveformHeight)
         } else {
-            let progress = duration > 0 ? min(max(position / duration, 0), 1) : 0
-            ZStack(alignment: .leading) {
-                Capsule()
-                    .fill(Color.white.opacity(0.22))
-                Capsule()
-                    .fill(tint)
-                    .frame(width: max(thickness, max(width, 1) * progress))
-                    .opacity(progress > 0 ? 1 : 0)
-            }
+            ProgressFillBar(
+                elapsed: musicManager.elapsedTime,
+                anchorDate: musicManager.timestampDate,
+                rate: musicManager.playbackRate,
+                isPlaying: musicManager.isPlaying,
+                duration: duration,
+                scrubPosition: scrubPosition,
+                tint: tint
+            )
             .frame(width: width, height: thickness)
         }
     }

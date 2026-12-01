@@ -1656,6 +1656,9 @@ extension Defaults.Keys {
     static let lyricHighlightStyle = Key<LyricHighlightStyle>("lyricHighlightStyle", default: .sweep)
     /// Also asks NetEase when LRCLIB only times lines, for lyrics timed word by word.
     static let preferWordTimedLyrics = Key<Bool>("preferWordTimedLyrics", default: true)
+    /// How much disk the kept lyrics may take, in megabytes (`LyricsDiskCache`).
+    /// 0 keeps none.
+    static let lyricsCacheLimitMB = Key<Int>("lyricsCacheLimitMB", default: 50)
     /// How the home view shows lyrics: the classic panel beside the standard
     /// player (the existing look, so updating changes nothing), or the opt-in
     /// large Apple Music-style row.

@@ -714,6 +714,18 @@ class MusicManager: ObservableObject {
 
     /// Inserts lyrics with insertion-order eviction to keep the cache bounded.
     func storeLyricsInCache(_ lyrics: LyricsResolution, for key: LyricsLookupKey) {
+        rememberLyrics(lyrics, for: key)
+        // Kept on disk too, so the track is shown from the Mac the next time
+        // it plays, after a relaunch as well.
+        let prefersWordTiming = Defaults[.preferWordTimedLyrics]
+        Task.detached(priority: .utility) {
+            await LyricsDiskCache.shared.store(lyrics, for: key, prefersWordTiming: prefersWordTiming)
+        }
+    }
+
+    /// The in-memory cache alone: lyrics read back from disk are not written
+    /// there again.
+    private func rememberLyrics(_ lyrics: LyricsResolution, for key: LyricsLookupKey) {
         if lyricsCache[key] == nil {
             lyricsCacheOrder.append(key)
             while lyricsCacheOrder.count > Self.lyricsCacheLimit {
@@ -778,6 +790,13 @@ class MusicManager: ObservableObject {
             .receive(on: RunLoop.main)
             .sink { [weak self] _ in
                 self?.refetchLyricsForPreferenceChange()
+            }
+            .store(in: &cancellables)
+
+        // A smaller limit makes room at once rather than at the next save.
+        Defaults.publisher(.lyricsCacheLimitMB, options: [])
+            .sink { _ in
+                Task.detached(priority: .utility) { await LyricsDiskCache.shared.trim() }
             }
             .store(in: &cancellables)
 
@@ -1100,8 +1119,17 @@ class MusicManager: ObservableObject {
         // artwork arrives, and that position predates the seek just the same.
         let trackChanged = titleChanged || artistChanged || albumChanged
             || bundleChanged || contentIdentifierChanged || contentURLChanged
+        // Nor is a report of a position the seek has not reached yet: Music
+        // can answer with where it was for a moment after being sent
+        // somewhere else, and taking that showed the target, then the old
+        // position, then the target again. A report near the target ends
+        // the hold.
         let predatesAnchor = !trackChanged && playbackAnchor.map { anchor in
-            Date() < anchor.holdUntil && state.lastUpdated < anchor.date
+            let now = Date()
+            guard now < anchor.holdUntil else { return false }
+            if state.lastUpdated < anchor.date { return true }
+            let reach = 1.5 + now.timeIntervalSince(anchor.date)
+            return abs(state.currentTime - anchor.position) > reach
         } ?? false
         if !predatesAnchor {
             playbackAnchor = nil
@@ -1740,6 +1768,13 @@ class MusicManager: ObservableObject {
     }
 
     func seek(to position: TimeInterval) {
+        // Music confirms a seek only once it is really playing from there
+        // (`AppleMusicController.confirmSeek`); until then the lyrics and
+        // the progress bar wait at the target instead of running on ahead
+        // of a player still fetching the audio.
+        if activeController is AppleMusicController, isPlaying {
+            playbackRate = 0
+        }
         anchorPlayback(at: position)
         Task {
             await activeController?.seek(to: position)
@@ -1758,14 +1793,17 @@ class MusicManager: ObservableObject {
         // Hold the anchor against reports sampled before it -- a read already
         // in flight when the click came -- but only briefly, so a player whose
         // reports never carry a newer sample time cannot freeze the position.
-        playbackAnchor = (now, now.addingTimeInterval(Self.playbackAnchorHold))
+        playbackAnchor = (now, now.addingTimeInterval(Self.playbackAnchorHold), clamped)
         updateCurrentLyric(for: clamped)
     }
 
     /// The last position set ahead of the player's report, and until when
     /// reports sampled before it are ignored.
-    private var playbackAnchor: (date: Date, holdUntil: Date)?
-    private static let playbackAnchorHold: TimeInterval = 1.5
+    private var playbackAnchor: (date: Date, holdUntil: Date, position: TimeInterval)?
+    /// As long as Music may take to play from a seek
+    /// (`AppleMusicController.confirmSeek`); a report that agrees with the
+    /// target ends it sooner.
+    private static let playbackAnchorHold: TimeInterval = 4
 
     func seek(by offset: TimeInterval) {
         guard !isLiveStream else { return }
@@ -1972,8 +2010,28 @@ class MusicManager: ObservableObject {
             duration: songDuration.isFinite && songDuration > 0 ? songDuration : nil
         )
 
+        let readsStoredLyrics = !forceFetch
+        let prefersWordTiming = Defaults[.preferWordTimedLyrics]
+
         lyricsFetchTask = Task { [weak self] in
             guard let self else { return }
+
+            // A track played before is shown from the lyrics kept on disk,
+            // without asking anyone. A forced fetch -- a setting that
+            // changes how lyrics are chosen -- goes past them.
+            if readsStoredLyrics,
+               let stored = await LyricsDiskCache.shared.lyrics(for: key, prefersWordTiming: prefersWordTiming) {
+                guard !Task.isCancelled else { return }
+                await MainActor.run {
+                    guard self.lyricsFetchID == fetchID, self.activeLyricsKey == key else { return }
+                    self.rememberLyrics(stored, for: key)
+                    self.lyricsFetchKey = nil
+                    self.lyricsFetchID = nil
+                    self.lyricsFetchTask = nil
+                    self.applyLyricsToDisplay(stored)
+                }
+                return
+            }
 
             // Music's own lyrics for the track come first when it is the
             // player. Timed ones are used outright; plain ones only when the

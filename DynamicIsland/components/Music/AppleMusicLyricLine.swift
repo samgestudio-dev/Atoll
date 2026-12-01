@@ -155,9 +155,10 @@ enum AppleMusicLyricMetrics {
     static let emphasisLiftEm: CGFloat = 0.06
     /// The glow (a shadow) round a swelling letter, at its strongest.
     /// Stronger than Music's `glowRange` 0...0.4 and `glowRadius` 5 pt, by
-    /// choice: those read as no glow at the notch's size.
-    static let glowRadiusEm: CGFloat = 0.35
-    static let glowOpacity: Double = 0.8
+    /// choice: those read as no glow at the notch's size -- and raised again
+    /// from 0.35 em at 0.8, which still read faint on the notch's black.
+    static let glowRadiusEm: CGFloat = 0.42
+    static let glowOpacity: Double = 1
 
     /// How strongly a held word is emphasised, 0...1: fully, for every word
     /// held long enough to be emphasised at all. (Music scales it by
